@@ -1,0 +1,1248 @@
+<!DOCTYPE html>
+<html lang="es-CL">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#3B7FB3" />
+  <title>ObraControl CL</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://unpkg.com/@zxing/library@0.20.0/umd/index.min.js"></script>
+  <style>
+    :root {
+      --bg: #F2F7FB;
+      --card: #FFFFFF;
+      --celeste: #4A90C2;
+      --celeste-dark: #3B7FB3;
+      --celeste-soft: #E3F0FA;
+      --titulo: #FEF3C7;
+      --texto-claro: #F8FAFC;
+      --ink: #1E293B;
+      --muted: #64748B;
+      --border: #D9E6F2;
+      --green-bg: #DCFCE7; --green-txt: #166534; --green-bd: #86EFAC;
+      --yellow-bg: #FEF9C3; --yellow-txt: #854D0E; --yellow-bd: #FDE047;
+      --red-bg: #FEE2E2; --red-txt: #991B1B; --red-bd: #FCA5A5;
+      --radius: 12px;
+      --shadow: 0 2px 10px rgba(30, 58, 95, 0.07);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    body { background: var(--bg); color: var(--ink); min-height: 100vh; padding-bottom: 48px; }
+    .hidden { display: none !important; }
+
+    /* TOPBAR */
+    .topbar {
+      background: linear-gradient(135deg, var(--celeste), var(--celeste-dark));
+      color: var(--texto-claro);
+      padding: 14px 16px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      position: sticky; top: 0; z-index: 30;
+      box-shadow: 0 2px 8px rgba(59,127,179,0.22);
+    }
+    .topbar h1 { font-size: 1.2rem; color: var(--titulo); letter-spacing: .3px; }
+    .topbar-right { display: flex; align-items: center; gap: 8px; }
+
+    .container { max-width: 1080px; margin: 0 auto; padding: 16px; }
+
+    /* BOTONES */
+    .btn {
+      border: none; border-radius: 9px; padding: 9px 14px; font-size: .9rem; font-weight: 600;
+      cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      transition: opacity .15s, transform .1s;
+    }
+    .btn:active { transform: scale(.98); }
+    .btn-primary { background: var(--celeste-dark); color: #fff; }
+    .btn-soft { background: var(--celeste-soft); color: var(--celeste-dark); }
+    .btn-light { background: rgba(255,255,255,.18); color: var(--texto-claro); border: 1px solid rgba(255,255,255,.3); }
+    .btn-danger { background: var(--red-bg); color: var(--red-txt); }
+    .btn-sm { padding: 6px 10px; font-size: .8rem; border-radius: 7px; }
+    .btn:disabled { opacity: .55; cursor: not-allowed; }
+
+    /* LOGIN */
+    .auth-wrap { max-width: 400px; margin: 48px auto; background: var(--card); border-radius: 16px; overflow: hidden; box-shadow: var(--shadow); border: 1px solid var(--border); }
+    .auth-head { background: linear-gradient(135deg, var(--celeste), var(--celeste-dark)); padding: 22px; text-align: center; }
+    .auth-head h2 { color: var(--titulo); font-size: 1.4rem; }
+    .auth-head p { color: var(--texto-claro); font-size: .88rem; margin-top: 4px; opacity: .92; }
+    .auth-body { padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+
+    /* FORMULARIOS */
+    label { display: block; font-size: .8rem; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+    input, select, textarea {
+      width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: 8px;
+      font-size: .93rem; background: #fff; color: var(--ink);
+    }
+    input:focus, select:focus { outline: 2px solid var(--celeste); border-color: transparent; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    @media (max-width: 640px) { .grid-2, .grid-3 { grid-template-columns: 1fr; } }
+
+    /* KPIs */
+    .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+    .toolbar-group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 10px; margin-bottom: 18px; }
+    .kpi {
+      background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 12px 14px; box-shadow: var(--shadow);
+    }
+    .kpi .k-label { font-size: .76rem; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .3px; }
+    .kpi .k-val { font-size: 1.15rem; font-weight: 800; margin-top: 4px; color: var(--ink); }
+    .kpi .k-sub { font-size: .75rem; margin-top: 3px; font-weight: 600; }
+
+    /* SEMÁFORO PASTEL */
+    .sem-green { background: var(--green-bg) !important; border-color: var(--green-bd) !important; color: var(--green-txt) !important; }
+    .sem-green .k-label, .sem-green .k-val, .sem-green .k-sub { color: var(--green-txt) !important; }
+    .sem-yellow { background: var(--yellow-bg) !important; border-color: var(--yellow-bd) !important; color: var(--yellow-txt) !important; }
+    .sem-yellow .k-label, .sem-yellow .k-val, .sem-yellow .k-sub { color: var(--yellow-txt) !important; }
+    .sem-red { background: var(--red-bg) !important; border-color: var(--red-bd) !important; color: var(--red-txt) !important; }
+    .sem-red .k-label, .sem-red .k-val, .sem-red .k-sub { color: var(--red-txt) !important; }
+
+    /* TARJETAS DE OBRAS */
+    .obra-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 14px; margin-bottom: 12px; box-shadow: var(--shadow); cursor: pointer;
+      transition: transform .12s, border-color .15s;
+    }
+    .obra-card:hover { border-color: var(--celeste); transform: translateY(-1px); }
+    .obra-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 10px; }
+    .obra-title { font-size: 1.05rem; font-weight: 700; color: var(--celeste-dark); }
+    .obra-meta { font-size: .82rem; color: var(--muted); margin-top: 2px; }
+    .badge { padding: 3px 9px; border-radius: 999px; font-size: .73rem; font-weight: 700; display: inline-block; }
+    .badge-ej { background: var(--celeste-soft); color: var(--celeste-dark); }
+    .badge-fin { background: #E2E8F0; color: #475569; }
+    .obra-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+    .obra-stat { background: #F8FBFE; border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; }
+    .obra-stat span { display: block; font-size: .7rem; color: var(--muted); }
+    .obra-stat strong { font-size: .9rem; }
+
+    /* CABECERA DETALLE OBRA */
+    .obra-hero {
+      background: linear-gradient(135deg, var(--celeste), var(--celeste-dark));
+      color: var(--texto-claro); border-radius: 14px; padding: 16px; margin-bottom: 16px;
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;
+      box-shadow: var(--shadow);
+    }
+    .obra-hero h2 { color: var(--titulo); font-size: 1.3rem; }
+    .obra-hero p { font-size: .88rem; opacity: .95; margin-top: 3px; }
+
+    /* SECCIONES */
+    .section {
+      background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+      margin-bottom: 14px; overflow: hidden; box-shadow: var(--shadow);
+    }
+    .sec-head {
+      background: linear-gradient(135deg, var(--celeste), var(--celeste-dark));
+      padding: 11px 14px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px;
+    }
+    .sec-head h3 { color: var(--titulo); font-size: 1rem; display: flex; align-items: center; gap: 7px; }
+    .sec-body { padding: 14px; }
+
+    /* LISTAS */
+    .item-row {
+      border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px;
+      background: #FCFDFE; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
+    }
+    .item-main { flex: 1; min-width: 200px; }
+    .item-title { font-weight: 700; font-size: .93rem; }
+    .item-sub { font-size: .79rem; color: var(--muted); margin-top: 2px; }
+    .item-right { text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
+    .item-amt { font-weight: 800; font-size: .98rem; }
+    .thumb { width: 44px; height: 44px; object-fit: cover; border-radius: 7px; border: 1px solid var(--border); cursor: pointer; }
+    .empty { text-align: center; color: var(--muted); font-size: .88rem; padding: 16px 8px; }
+
+    /* MAESTROS */
+    .maestro-box { border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-bottom: 10px; background: #FAFDFE; }
+    .abono-list { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); }
+    .abono-row { display: flex; justify-content: space-between; align-items: center; font-size: .82rem; padding: 4px 0; gap: 8px; }
+
+    /* MODAL */
+    .modal-bg {
+      position: fixed; inset: 0; background: rgba(15, 23, 42, .52); z-index: 60;
+      display: flex; align-items: center; justify-content: center; padding: 14px;
+    }
+    .modal {
+      background: #fff; border-radius: 14px; width: 100%; max-width: 520px; max-height: 92vh;
+      overflow-y: auto; box-shadow: 0 12px 32px rgba(0,0,0,.22);
+    }
+    .modal-head {
+      background: linear-gradient(135deg, var(--celeste), var(--celeste-dark));
+      padding: 13px 16px; display: flex; justify-content: space-between; align-items: center;
+    }
+    .modal-head h3 { color: var(--titulo); font-size: 1.05rem; }
+    .modal-body { padding: 16px; display: flex; flex-direction: column; gap: 11px; }
+    .modal-foot { padding: 12px 16px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; gap: 8px; }
+
+    /* SCANNER */
+    #scanner-video { width: 100%; border-radius: 10px; background: #000; max-height: 300px; object-fit: cover; }
+    .foto-preview { max-width: 100%; max-height: 170px; border-radius: 8px; border: 1px solid var(--border); object-fit: contain; }
+    .toast {
+      position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+      background: #1E293B; color: #fff; padding: 10px 16px; border-radius: 999px;
+      font-size: .86rem; font-weight: 600; z-index: 90; box-shadow: 0 6px 20px rgba(0,0,0,.25);
+    }
+    .pv-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+  </style>
+</head>
+<body>
+
+  <!-- BARRA SUPERIOR -->
+  <header class="topbar">
+    <h1>ObraControl CL</h1>
+    <div class="topbar-right">
+      <span id="user-email" style="font-size:.8rem; opacity:.9;" class="hidden"></span>
+      <button id="btn-logout" class="btn btn-light btn-sm hidden">Salir</button>
+    </div>
+  </header>
+
+  <!-- PANTALLA LOGIN -->
+  <main id="view-auth" class="container">
+    <div class="auth-wrap">
+      <div class="auth-head">
+        <h2>ObraControl CL</h2>
+        <p>Control financiero de obras en la nube</p>
+      </div>
+      <div class="auth-body">
+        <div>
+          <label for="auth-email">Correo electrónico</label>
+          <input id="auth-email" type="email" placeholder="tu@correo.cl" autocomplete="email" />
+        </div>
+        <div>
+          <label for="auth-pass">Contraseña</label>
+          <input id="auth-pass" type="password" placeholder="Mínimo 6 caracteres" autocomplete="current-password" />
+        </div>
+        <button id="btn-login" class="btn btn-primary">Ingresar</button>
+        <button id="btn-signup" class="btn btn-soft">Crear cuenta nueva</button>
+        <p id="auth-msg" style="font-size:.82rem; color:var(--red-txt); text-align:center;"></p>
+      </div>
+    </div>
+  </main>
+
+  <!-- PANTALLA INICIO -->
+  <main id="view-home" class="container hidden">
+    <div class="toolbar">
+      <div class="toolbar-group">
+        <select id="select-year" style="width:auto; min-width:130px;"></select>
+        <select id="select-filter" style="width:auto;">
+          <option value="ejecucion">En Ejecución</option>
+          <option value="finalizada">Finalizadas</option>
+          <option value="todas">Todas</option>
+        </select>
+      </div>
+      <button id="btn-nueva-obra" class="btn btn-primary">+ Nueva Obra</button>
+    </div>
+
+    <div class="kpi-grid" id="home-kpis"></div>
+
+    <div id="obras-list"></div>
+  </main>
+
+  <!-- PANTALLA DETALLE DE OBRA -->
+  <main id="view-obra" class="container hidden">
+    <div class="obra-hero">
+      <div>
+        <h2 id="det-nombre">Obra</h2>
+        <p id="det-meta"></p>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button id="btn-editar-obra" class="btn btn-light btn-sm">Editar Obra</button>
+        <button id="btn-export-csv" class="btn btn-light btn-sm">Exportar CSV</button>
+        <button id="btn-volver" class="btn btn-light btn-sm">← Volver</button>
+      </div>
+    </div>
+
+    <div class="kpi-grid" id="obra-kpis"></div>
+
+    <!-- a) FACTURAS -->
+    <section class="section">
+      <div class="sec-head">
+        <h3>📄 Facturas</h3>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button id="btn-fac-qr" class="btn btn-light btn-sm">📷 Escanear QR / Timbre</button>
+          <button id="btn-fac-foto" class="btn btn-light btn-sm">🖼️ Con Foto</button>
+          <button id="btn-fac-add" class="btn btn-light btn-sm">+ Manual</button>
+        </div>
+      </div>
+      <div class="sec-body" id="list-facturas"></div>
+    </section>
+
+    <!-- b) BOLETAS -->
+    <section class="section">
+      <div class="sec-head">
+        <h3>🧾 Boletas (sin IVA recuperable)</h3>
+        <button id="btn-bol-add" class="btn btn-light btn-sm">+ Agregar Boleta</button>
+      </div>
+      <div class="sec-body" id="list-boletas"></div>
+    </section>
+
+    <!-- c) MAESTROS -->
+    <section class="section">
+      <div class="sec-head">
+        <h3>👷 Maestros y Tratos</h3>
+        <button id="btn-mae-add" class="btn btn-light btn-sm">+ Agregar Maestro</button>
+      </div>
+      <div class="sec-body" id="list-maestros"></div>
+    </section>
+
+    <!-- d) SUBCONTRATOS -->
+    <section class="section">
+      <div class="sec-head">
+        <h3>🏗️ Subcontratos</h3>
+        <button id="btn-sub-add" class="btn btn-light btn-sm">+ Agregar Subcontrato</button>
+      </div>
+      <div class="sec-body" id="list-subcontratos"></div>
+    </section>
+
+    <!-- e) POST VENTA -->
+    <section class="section">
+      <div class="sec-head">
+        <h3>🛠️ Post Venta / Garantías</h3>
+        <button id="btn-pv-add" class="btn btn-light btn-sm">+ Agregar Gasto</button>
+      </div>
+      <div class="sec-body">
+        <div class="pv-compare" id="pv-compare"></div>
+        <div id="list-postventa"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- MODAL GENÉRICO -->
+  <div id="modal-bg" class="modal-bg hidden">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 id="modal-title">Título</h3>
+        <button id="modal-close" class="btn btn-light btn-sm">✕</button>
+      </div>
+      <div class="modal-body" id="modal-body"></div>
+      <div class="modal-foot" id="modal-foot"></div>
+    </div>
+  </div>
+
+  <!-- LIGHTBOX IMAGEN -->
+  <div id="img-modal" class="modal-bg hidden">
+    <div style="max-width:94vw; max-height:90vh; text-align:center;">
+      <img id="img-full" src="" style="max-width:100%; max-height:82vh; border-radius:10px; box-shadow:0 8px 30px rgba(0,0,0,.4);" />
+      <div style="margin-top:10px;"><button id="img-close" class="btn btn-primary">Cerrar</button></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+<script>
+(() => {
+  // =========================================================================
+  // CONFIGURACIÓN SUPABASE — Proyecto: gestion de obras
+  // =========================================================================
+  const SUPABASE_URL = 'https://qezgltwpgsghoixxepks.supabase.co';
+  const SUPABASE_ANON_KEY = 'sb_publishable_XdVgRqBqvn-KUdgsrV3ZSw_ICRyApZA';
+
+  const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+  // ESTADO EN MEMORIA
+  const state = {
+    user: null,
+    obras: [],
+    allMovs: { facturas: [], boletas: [], maestros: [], abonos: [], subcontratos: [], post_venta: [] },
+    selectedYear: String(new Date().getFullYear()),
+    filterEstado: 'ejecucion',
+    currentObraId: null,
+    scannerStream: null,
+    scannerStop: null
+  };
+
+  // UTILIDADES DE FORMATO CHILENO
+  const $ = (id) => document.getElementById(id);
+  const parseCL = (val) => parseInt(String(val || '').replace(/\D/g, ''), 10) || 0;
+  const fmtCL = (num) => {
+    const n = Math.round(Number(num) || 0);
+    const sign = n < 0 ? '-' : '';
+    return sign + '$' + Math.abs(n).toLocaleString('es-CL');
+  };
+  const fmtInputCL = (num) => {
+    const n = parseCL(num);
+    return n ? n.toLocaleString('es-CL') : '';
+  };
+  const todayISO = () => new Date().toISOString().slice(0, 10);
+
+  function bindMoneyInput(el, onChange) {
+    el.addEventListener('input', () => {
+      const digits = parseCL(el.value);
+      el.value = digits ? digits.toLocaleString('es-CL') : '';
+      if (onChange) onChange(digits);
+    });
+  }
+
+  function showToast(msg) {
+    const t = $('toast');
+    t.textContent = msg;
+    t.classList.remove('hidden');
+    clearTimeout(t._timer);
+    t._timer = setTimeout(() => t.classList.add('hidden'), 2800);
+  }
+
+  function semaforoClass(utilidad, neto) {
+    if (utilidad < 0) return { cls: 'sem-red', txt: 'Pérdida' };
+    const pct = neto > 0 ? (utilidad / neto) * 100 : 0;
+    if (pct < 20) return { cls: 'sem-yellow', txt: 'Margen bajo (<20%)' };
+    return { cls: 'sem-green', txt: 'Saludable (≥20%)' };
+  }
+
+  // CÁLCULO FINANCIERO DE UNA OBRA
+  function calcObra(obra) {
+    const id = obra.id;
+    const facs = state.allMovs.facturas.filter(x => x.obra_id === id);
+    const bols = state.allMovs.boletas.filter(x => x.obra_id === id);
+    const maes = state.allMovs.maestros.filter(x => x.obra_id === id);
+    const abos = state.allMovs.abonos.filter(x => x.obra_id === id);
+    const subs = state.allMovs.subcontratos.filter(x => x.obra_id === id);
+    const pvs  = state.allMovs.post_venta.filter(x => x.obra_id === id);
+
+    const contratadoNeto = Number(obra.valor_neto) || 0;
+    const ivaDebito = Math.round(contratadoNeto * 0.19);
+
+    const gastoFac = facs.reduce((a, b) => a + Number(b.monto_neto || 0), 0);
+    const ivaFac   = facs.reduce((a, b) => a + Number(b.iva || 0), 0);
+    const gastoBol = bols.reduce((a, b) => a + Number(b.monto || 0), 0);
+
+    let gastoMae = 0, saldoMae = 0;
+    maes.forEach(m => {
+      const pagado = abos.filter(a => a.maestro_id === m.id).reduce((s, a) => s + Number(a.monto || 0), 0);
+      const trato = Number(m.monto_trato || 0);
+      gastoMae += Math.max(trato, pagado);
+      saldoMae += Math.max(0, trato - pagado);
+    });
+
+    const gastoSub = subs.reduce((a, b) => a + Number(b.monto_neto || 0), 0);
+    const ivaSub   = subs.reduce((a, b) => a + Number(b.iva || 0), 0);
+    const saldoSub = subs.filter(s => s.estado === 'pendiente').reduce((a, b) => a + Number(b.monto_total || 0), 0);
+
+    const gastoPV  = pvs.reduce((a, b) => a + Number(b.monto || 0), 0);
+
+    const gastosSinPV = gastoFac + gastoBol + gastoMae + gastoSub;
+    const gastosTotales = gastosSinPV + gastoPV;
+    const ivaRecuperacion = ivaFac + ivaSub;
+    const balanceIva = ivaDebito - ivaRecuperacion;
+    const saldoPorPagar = saldoMae + saldoSub;
+    const utilidadAntesPV = contratadoNeto - gastosSinPV;
+    const utilidadFinal = contratadoNeto - gastosTotales;
+    const margen = contratadoNeto > 0 ? (utilidadFinal / contratadoNeto) * 100 : 0;
+
+    return {
+      contratadoNeto, ivaDebito, gastosSinPV, gastosTotales, gastoPV,
+      ivaRecuperacion, balanceIva, saldoPorPagar, utilidadAntesPV, utilidadFinal, margen,
+      facs, bols, maes, abos, subs, pvs
+    };
+  }
+
+  // COMPRIMIR Y SUBIR FOTO A SUPABASE STORAGE
+  async function compressImage(file) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      const reader = new FileReader();
+      reader.onload = (e) => { img.src = e.target.result; };
+      reader.onerror = reject;
+      img.onload = () => {
+        const maxDim = 1280;
+        let w = img.width, h = img.height;
+        if (w > maxDim || h > maxDim) {
+          if (w > h) { h = Math.round(h * maxDim / w); w = maxDim; }
+          else { w = Math.round(w * maxDim / h); h = maxDim; }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+        canvas.toBlob(blob => resolve(blob), 'image/jpeg', 0.78);
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function uploadPhoto(file) {
+    if (!file) return '';
+    const blob = await compressImage(file);
+    const path = `${state.user.id}/${Date.now()}_${Math.random().toString(36).slice(2, 7)}.jpg`;
+    const { error } = await sb.storage.from('comprobantes').upload(path, blob, { contentType: 'image/jpeg' });
+    if (error) throw error;
+    const { data } = sb.storage.from('comprobantes').getPublicUrl(path);
+    return data.publicUrl;
+  }
+
+  // PARSEADOR DE TIMBRE SII (XML PDF417) Y QR
+  function parseSIICode(raw) {
+    const out = { proveedor: '', folio: '', fecha: '', tipo: 'afecta', total: 0 };
+    if (!raw) return out;
+    const tag = (t) => {
+      const m = raw.match(new RegExp(`<${t}>([^<]+)</${t}>`, 'i'));
+      return m ? m[1].trim() : '';
+    };
+    const td = tag('TD');
+    const folio = tag('F');
+    const fe = tag('FE');
+    const mnt = tag('MNT');
+    const rsr = tag('RSR') || tag('RE');
+
+    if (folio || mnt || rsr) {
+      out.folio = folio;
+      out.fecha = fe;
+      out.total = parseCL(mnt);
+      out.proveedor = rsr;
+      out.tipo = td === '34' ? 'exenta' : 'afecta';
+      return out;
+    }
+    const mFolio = raw.match(/folio[=:]\s*(\d+)/i);
+    const mMonto = raw.match(/(?:monto|total|mnt)[=:]\s*(\d+)/i);
+    const mFecha = raw.match(/(\d{4}-\d{2}-\d{2})/);
+    if (mFolio) out.folio = mFolio[1];
+    if (mMonto) out.total = parseCL(mMonto[1]);
+    if (mFecha) out.fecha = mFecha[1];
+    return out;
+  }
+
+  // CARGA DE DATOS DESDE SUPABASE
+  async function loadAllData() {
+    const [o, f, b, m, a, s, p] = await Promise.all([
+      sb.from('obras').select('*').order('fecha_inicio', { ascending: false }),
+      sb.from('facturas').select('*').order('fecha', { ascending: false }),
+      sb.from('boletas').select('*').order('fecha', { ascending: false }),
+      sb.from('maestros').select('*').order('created_at', { ascending: true }),
+      sb.from('abonos_maestros').select('*').order('fecha', { ascending: false }),
+      sb.from('subcontratos').select('*').order('fecha', { ascending: false }),
+      sb.from('post_venta').select('*').order('fecha', { ascending: false })
+    ]);
+    if (o.error) { showToast('Error cargando datos: ' + o.error.message); return; }
+    state.obras = o.data || [];
+    state.allMovs = {
+      facturas: f.data || [], boletas: b.data || [], maestros: m.data || [],
+      abonos: a.data || [], subcontratos: s.data || [], post_venta: p.data || []
+    };
+    renderYearSelector();
+    if (state.currentObraId) renderObraDetail();
+    else renderHome();
+  }
+
+  function renderYearSelector() {
+    const sel = $('select-year');
+    const years = new Set([String(new Date().getFullYear())]);
+    state.obras.forEach(o => { if (o.fecha_inicio) years.add(o.fecha_inicio.slice(0, 4)); });
+    const sorted = [...years].sort((a, b) => b.localeCompare(a));
+    sel.innerHTML = sorted.map(y => `<option value="${y}">Año ${y}</option>`).join('') +
+      `<option value="historico">Histórico</option>`;
+    sel.value = state.selectedYear;
+  }
+
+  // RENDER INICIO
+  function renderHome() {
+    $('view-auth').classList.add('hidden');
+    $('view-obra').classList.add('hidden');
+    $('view-home').classList.remove('hidden');
+
+    const obrasYear = state.selectedYear === 'historico'
+      ? state.obras
+      : state.obras.filter(o => (o.fecha_inicio || '').startsWith(state.selectedYear));
+
+    let activas = 0, sumNeto = 0, sumGastos = 0, sumIva = 0, sumSaldo = 0, sumUtil = 0;
+    obrasYear.forEach(o => {
+      if (o.estado === 'ejecucion') activas++;
+      const c = calcObra(o);
+      sumNeto += c.contratadoNeto;
+      sumGastos += c.gastosTotales;
+      sumIva += c.ivaRecuperacion;
+      sumSaldo += c.saldoPorPagar;
+      sumUtil += c.utilidadFinal;
+    });
+
+    const pctAnual = sumNeto > 0 ? (sumUtil / sumNeto) * 100 : 0;
+    const sem = semaforoClass(sumUtil, sumNeto);
+
+    $('home-kpis').innerHTML = `
+      <div class="kpi"><div class="k-label">Obras Activas</div><div class="k-val">${activas}</div><div class="k-sub">${obrasYear.length} en periodo</div></div>
+      <div class="kpi"><div class="k-label">Contratado Neto</div><div class="k-val">${fmtCL(sumNeto)}</div></div>
+      <div class="kpi"><div class="k-label">Gastos Totales</div><div class="k-val">${fmtCL(sumGastos)}</div></div>
+      <div class="kpi"><div class="k-label">IVA en Recuperación</div><div class="k-val">${fmtCL(sumIva)}</div></div>
+      <div class="kpi"><div class="k-label">Saldo por Pagar</div><div class="k-val">${fmtCL(sumSaldo)}</div></div>
+      <div class="kpi ${sem.cls}">
+        <div class="k-label">Utilidad Anual</div>
+        <div class="k-val">${fmtCL(sumUtil)}</div>
+        <div class="k-sub">${pctAnual.toFixed(1)}% · ${sem.txt}</div>
+      </div>
+    `;
+
+    const filtradas = obrasYear.filter(o => state.filterEstado === 'todas' || o.estado === state.filterEstado);
+    const list = $('obras-list');
+    if (!filtradas.length) {
+      list.innerHTML = `<div class="obra-card empty">No hay obras en este filtro. Presiona "+ Nueva Obra" para comenzar.</div>`;
+      return;
+    }
+
+    list.innerHTML = filtradas.map(o => {
+      const c = calcObra(o);
+      const s = semaforoClass(c.utilidadFinal, c.contratadoNeto);
+      return `
+        <div class="obra-card" data-obra-id="${o.id}">
+          <div class="obra-head">
+            <div>
+              <div class="obra-title">${esc(o.nombre)}</div>
+              <div class="obra-meta">📍 ${esc(o.localidad)} · Inicio: ${o.fecha_inicio}</div>
+            </div>
+            <span class="badge ${o.estado === 'ejecucion' ? 'badge-ej' : 'badge-fin'}">
+              ${o.estado === 'ejecucion' ? 'En Ejecución' : 'Finalizada'}
+            </span>
+          </div>
+          <div class="obra-stats">
+            <div class="obra-stat"><span>Contratado Neto</span><strong>${fmtCL(c.contratadoNeto)}</strong></div>
+            <div class="obra-stat"><span>Gastos Totales</span><strong>${fmtCL(c.gastosTotales)}</strong></div>
+            <div class="obra-stat"><span>Saldo por Pagar</span><strong>${fmtCL(c.saldoPorPagar)}</strong></div>
+            <div class="obra-stat ${s.cls}"><span>Utilidad (${c.margen.toFixed(1)}%)</span><strong>${fmtCL(c.utilidadFinal)}</strong></div>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    list.querySelectorAll('.obra-card[data-obra-id]').forEach(card => {
+      card.addEventListener('click', () => {
+        state.currentObraId = card.dataset.obraId;
+        renderObraDetail();
+      });
+    });
+  }
+
+  // RENDER DETALLE DE OBRA
+  function renderObraDetail() {
+    const obra = state.obras.find(o => o.id === state.currentObraId);
+    if (!obra) { state.currentObraId = null; renderHome(); return; }
+
+    $('view-home').classList.add('hidden');
+    $('view-obra').classList.remove('hidden');
+
+    const c = calcObra(obra);
+    const sem = semaforoClass(c.utilidadFinal, c.contratadoNeto);
+
+    $('det-nombre').textContent = obra.nombre;
+    $('det-meta').textContent = `📍 ${obra.localidad} · Inicio: ${obra.fecha_inicio} · ${obra.estado === 'ejecucion' ? 'En Ejecución' : 'Finalizada'}`;
+
+    $('obra-kpis').innerHTML = `
+      <div class="kpi"><div class="k-label">Contratado Neto</div><div class="k-val">${fmtCL(c.contratadoNeto)}</div><div class="k-sub">Total c/IVA: ${fmtCL(c.contratadoNeto + c.ivaDebito)}</div></div>
+      <div class="kpi"><div class="k-label">Gastos Totales</div><div class="k-val">${fmtCL(c.gastosTotales)}</div></div>
+      <div class="kpi"><div class="k-label">IVA en Recuperación</div><div class="k-val">${fmtCL(c.ivaRecuperacion)}</div></div>
+      <div class="kpi"><div class="k-label">Balance IVA</div><div class="k-val">${fmtCL(c.balanceIva)}</div><div class="k-sub">${c.balanceIva >= 0 ? 'IVA a pagar' : 'Remanente a favor'}</div></div>
+      <div class="kpi"><div class="k-label">Saldo por Pagar</div><div class="k-val">${fmtCL(c.saldoPorPagar)}</div></div>
+      <div class="kpi ${sem.cls}">
+        <div class="k-label">Utilidad de la Obra</div>
+        <div class="k-val">${fmtCL(c.utilidadFinal)}</div>
+        <div class="k-sub">${c.margen.toFixed(1)}% · ${sem.txt}</div>
+      </div>
+    `;
+
+    // FACTURAS
+    $('list-facturas').innerHTML = c.facs.length ? c.facs.map(f => `
+      <div class="item-row">
+        ${f.foto_url ? `<img src="${f.foto_url}" class="thumb" data-full="${f.foto_url}" alt="Factura" />` : ''}
+        <div class="item-main">
+          <div class="item-title">${esc(f.proveedor)} ${f.folio ? `<span style="color:var(--muted); font-weight:500;">(Folio ${esc(f.folio)})</span>` : ''}</div>
+          <div class="item-sub">${f.fecha} · ${f.tipo === 'afecta' ? 'Afecta (IVA ' + fmtCL(f.iva) + ')' : 'Exenta (Sin IVA)'}</div>
+        </div>
+        <div class="item-right">
+          <div class="item-amt">${fmtCL(f.monto_neto)} <span style="font-size:.75rem; font-weight:500; color:var(--muted);">neto</span></div>
+          <div style="font-size:.76rem; color:var(--muted);">Total: ${fmtCL(f.monto_total)}</div>
+          <button class="btn btn-danger btn-sm" data-del="facturas" data-id="${f.id}">Eliminar</button>
+        </div>
+      </div>
+    `).join('') : `<div class="empty">Sin facturas registradas.</div>`;
+
+    // BOLETAS
+    $('list-boletas').innerHTML = c.bols.length ? c.bols.map(b => `
+      <div class="item-row">
+        ${b.foto_url ? `<img src="${b.foto_url}" class="thumb" data-full="${b.foto_url}" alt="Boleta" />` : ''}
+        <div class="item-main">
+          <div class="item-title">${esc(b.descripcion)}</div>
+          <div class="item-sub">${b.fecha} · Gasto directo sin IVA</div>
+        </div>
+        <div class="item-right">
+          <div class="item-amt">${fmtCL(b.monto)}</div>
+          <button class="btn btn-danger btn-sm" data-del="boletas" data-id="${b.id}">Eliminar</button>
+        </div>
+      </div>
+    `).join('') : `<div class="empty">Sin boletas registradas.</div>`;
+
+    // MAESTROS
+    $('list-maestros').innerHTML = c.maes.length ? c.maes.map(m => {
+      const abonos = c.abos.filter(a => a.maestro_id === m.id);
+      const pagado = abonos.reduce((s, a) => s + Number(a.monto || 0), 0);
+      const saldo = Math.max(0, Number(m.monto_trato || 0) - pagado);
+      return `
+        <div class="maestro-box">
+          <div style="display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; align-items:center;">
+            <div>
+              <div class="item-title">${esc(m.nombre)} ${m.especialidad ? `· <span style="color:var(--muted); font-weight:500;">${esc(m.especialidad)}</span>` : ''}</div>
+              <div class="item-sub">Trato: <strong>${fmtCL(m.monto_trato)}</strong> · Pagado: <strong>${fmtCL(pagado)}</strong> · Saldo: <strong style="color:${saldo > 0 ? 'var(--red-txt)' : 'var(--green-txt)'};">${fmtCL(saldo)}</strong></div>
+            </div>
+            <div style="display:flex; gap:6px;">
+              <button class="btn btn-soft btn-sm" data-abono="${m.id}">+ Abono</button>
+              <button class="btn btn-danger btn-sm" data-del="maestros" data-id="${m.id}">Eliminar</button>
+            </div>
+          </div>
+          ${abonos.length ? `<div class="abono-list">${abonos.map(a => `
+            <div class="abono-row">
+              <span>${a.fecha} · ${esc(a.medio_pago)} ${a.nota ? `(${esc(a.nota)})` : ''}</span>
+              <span><strong>${fmtCL(a.monto)}</strong> <button class="btn btn-danger btn-sm" style="padding:2px 6px; margin-left:6px;" data-del="abonos_maestros" data-id="${a.id}">✕</button></span>
+            </div>
+          `).join('')}</div>` : ''}
+        </div>
+      `;
+    }).join('') : `<div class="empty">Sin maestros registrados.</div>`;
+
+    // SUBCONTRATOS
+    $('list-subcontratos').innerHTML = c.subs.length ? c.subs.map(s => `
+      <div class="item-row">
+        <div class="item-main">
+          <div class="item-title">${esc(s.contratista)}</div>
+          <div class="item-sub">${s.fecha} · ${esc(s.descripcion || 'Subcontrato')} · ${s.con_factura ? 'Con Factura (IVA ' + fmtCL(s.iva) + ')' : 'Sin Factura'}</div>
+        </div>
+        <div class="item-right">
+          <div class="item-amt">${fmtCL(s.monto_neto)} <span style="font-size:.75rem; color:var(--muted);">neto</span></div>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <button class="btn btn-sm ${s.estado === 'pagado' ? 'sem-green' : 'sem-yellow'}" data-toggle-sub="${s.id}" data-estado="${s.estado}">
+              ${s.estado === 'pagado' ? 'Pagado' : 'Pendiente'}
+            </button>
+            <button class="btn btn-danger btn-sm" data-del="subcontratos" data-id="${s.id}">Eliminar</button>
+          </div>
+        </div>
+      </div>
+    `).join('') : `<div class="empty">Sin subcontratos registrados.</div>`;
+
+    // POST VENTA
+    const semPre = semaforoClass(c.utilidadAntesPV, c.contratadoNeto);
+    $('pv-compare').innerHTML = `
+      <div class="kpi ${semPre.cls}"><div class="k-label">Utilidad antes Post Venta</div><div class="k-val">${fmtCL(c.utilidadAntesPV)}</div></div>
+      <div class="kpi ${sem.cls}"><div class="k-label">Utilidad final (c/Post Venta)</div><div class="k-val">${fmtCL(c.utilidadFinal)}</div><div class="k-sub">Post Venta: ${fmtCL(c.gastoPV)}</div></div>
+    `;
+    $('list-postventa').innerHTML = c.pvs.length ? c.pvs.map(p => `
+      <div class="item-row">
+        ${p.foto_url ? `<img src="${p.foto_url}" class="thumb" data-full="${p.foto_url}" alt="Post venta" />` : ''}
+        <div class="item-main">
+          <div class="item-title">${esc(p.descripcion)}</div>
+          <div class="item-sub">${p.fecha}</div>
+        </div>
+        <div class="item-right">
+          <div class="item-amt">${fmtCL(p.monto)}</div>
+          <button class="btn btn-danger btn-sm" data-del="post_venta" data-id="${p.id}">Eliminar</button>
+        </div>
+      </div>
+    `).join('') : `<div class="empty">Sin gastos de post venta.</div>`;
+
+    // EVENTOS DINÁMICOS
+    $('view-obra').querySelectorAll('img[data-full]').forEach(img => {
+      img.addEventListener('click', () => {
+        $('img-full').src = img.dataset.full;
+        $('img-modal').classList.remove('hidden');
+      });
+    });
+
+    $('view-obra').querySelectorAll('[data-del]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        if (!confirm('¿Eliminar este registro?')) return;
+        const { error } = await sb.from(btn.dataset.del).delete().eq('id', btn.dataset.id);
+        if (error) showToast('Error: ' + error.message);
+        else { showToast('Eliminado'); await loadAllData(); }
+      });
+    });
+
+    $('view-obra').querySelectorAll('[data-abono]').forEach(btn => {
+      btn.addEventListener('click', () => openAbonoModal(btn.dataset.abono));
+    });
+
+    $('view-obra').querySelectorAll('[data-toggle-sub]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const nuevo = btn.dataset.estado === 'pagado' ? 'pendiente' : 'pagado';
+        const { error } = await sb.from('subcontratos').update({ estado: nuevo }).eq('id', btn.dataset.toggleSub);
+        if (error) showToast('Error: ' + error.message);
+        else await loadAllData();
+      });
+    });
+  }
+
+  // MODALES
+  function openModal(title, bodyHTML, footHTML) {
+    $('modal-title').textContent = title;
+    $('modal-body').innerHTML = bodyHTML;
+    $('modal-foot').innerHTML = footHTML;
+    $('modal-bg').classList.remove('hidden');
+  }
+
+  function closeModal() {
+    stopScanner();
+    $('modal-bg').classList.add('hidden');
+  }
+
+  function stopScanner() {
+    if (state.scannerStop) { try { state.scannerStop(); } catch {} state.scannerStop = null; }
+    if (state.scannerStream) {
+      state.scannerStream.getTracks().forEach(t => t.stop());
+      state.scannerStream = null;
+    }
+  }
+
+  // MODAL OBRA (CREAR / EDITAR)
+  function openObraModal(obra = null) {
+    openModal(
+      obra ? 'Editar Obra' : 'Nueva Obra',
+      `
+        <div><label>Nombre de la Obra</label><input id="m-nombre" value="${esc(obra?.nombre || '')}" placeholder="Ej: Remodelación Clínica" /></div>
+        <div class="grid-2">
+          <div><label>Localidad</label><input id="m-loc" value="${esc(obra?.localidad || '')}" placeholder="Ej: San Fernando" /></div>
+          <div><label>Fecha de Inicio</label><input id="m-fecha" type="date" value="${obra?.fecha_inicio || todayISO()}" /></div>
+        </div>
+        <div class="grid-3">
+          <div><label>Valor Neto ($)</label><input id="m-neto" inputmode="numeric" value="${fmtInputCL(obra?.valor_neto || '')}" placeholder="0" /></div>
+          <div><label>IVA 19% (Auto)</label><input id="m-iva" readonly style="background:#F8FAFC;" /></div>
+          <div><label>Total (Auto)</label><input id="m-total" readonly style="background:#F8FAFC; font-weight:700;" /></div>
+        </div>
+        ${obra ? `<div><label>Estado</label><select id="m-estado"><option value="ejecucion" ${obra.estado==='ejecucion'?'selected':''}>En Ejecución</option><option value="finalizada" ${obra.estado==='finalizada'?'selected':''}>Finalizada</option></select></div>` : ''}
+      `,
+      `
+        ${obra ? `<button id="m-del-obra" class="btn btn-danger" style="margin-right:auto;">Eliminar Obra</button>` : ''}
+        <button id="m-cancel" class="btn btn-soft">Cancelar</button>
+        <button id="m-save" class="btn btn-primary">Guardar</button>
+      `
+    );
+
+    const updateCalc = (neto) => {
+      const iva = Math.round(neto * 0.19);
+      $('m-iva').value = fmtCL(iva);
+      $('m-total').value = fmtCL(neto + iva);
+    };
+    bindMoneyInput($('m-neto'), updateCalc);
+    updateCalc(obra?.valor_neto || 0);
+
+    $('m-cancel').addEventListener('click', closeModal);
+    if ($('m-del-obra')) {
+      $('m-del-obra').addEventListener('click', async () => {
+        if (!confirm('¿Eliminar esta obra y todos sus movimientos?')) return;
+        const { error } = await sb.from('obras').delete().eq('id', obra.id);
+        if (error) return showToast('Error: ' + error.message);
+        state.currentObraId = null;
+        closeModal();
+        showToast('Obra eliminada');
+        await loadAllData();
+      });
+    }
+    $('m-save').addEventListener('click', async () => {
+      const payload = {
+        nombre: $('m-nombre').value.trim(),
+        localidad: $('m-loc').value.trim(),
+        fecha_inicio: $('m-fecha').value,
+        valor_neto: parseCL($('m-neto').value),
+        estado: obra ? $('m-estado').value : 'ejecucion'
+      };
+      if (!payload.nombre || !payload.localidad || !payload.fecha_inicio) return showToast('Completa los campos obligatorios');
+      const res = obra
+        ? await sb.from('obras').update(payload).eq('id', obra.id)
+        : await sb.from('obras').insert(payload);
+      if (res.error) return showToast('Error: ' + res.error.message);
+      closeModal();
+      showToast(obra ? 'Obra actualizada' : 'Obra creada');
+      await loadAllData();
+    });
+  }
+
+  // MODAL FACTURA (MANUAL + FOTO + ESCÁNER QR/TIMBRE SII)
+  function openFacturaModal(mode = 'manual') {
+    let selectedFile = null;
+    openModal(
+      'Registrar Factura',
+      `
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" id="btn-start-scan" class="btn btn-soft btn-sm">📷 Escanear QR / Timbre SII</button>
+          <label class="btn btn-soft btn-sm" style="margin:0; cursor:pointer;">
+            🖼️ Sacar / Subir Foto
+            <input id="f-file" type="file" accept="image/*" capture="environment" class="hidden" />
+          </label>
+        </div>
+        <div id="scan-wrap" class="hidden">
+          <video id="scanner-video" playsinline muted></video>
+          <p id="scan-status" style="font-size:.8rem; color:var(--muted); margin-top:4px;">Apunta al código QR o Timbre Electrónico SII...</p>
+          <button type="button" id="btn-stop-scan" class="btn btn-danger btn-sm" style="margin-top:6px;">Detener cámara</button>
+        </div>
+        <img id="f-preview" class="foto-preview hidden" />
+        <div class="grid-2">
+          <div><label>Fecha</label><input id="f-fecha" type="date" value="${todayISO()}" /></div>
+          <div><label>Folio</label><input id="f-folio" placeholder="Ej: 12450" /></div>
+        </div>
+        <div><label>Proveedor</label><input id="f-prov" placeholder="Ej: Sodimac / Ferretería..." /></div>
+        <div>
+          <label>Tipo de Factura</label>
+          <select id="f-tipo">
+            <option value="afecta">Factura Afecta (Recupera 19% IVA)</option>
+            <option value="exenta">Factura Exenta (Sin IVA)</option>
+          </select>
+        </div>
+        <div class="grid-3">
+          <div><label>Monto Neto ($)</label><input id="f-neto" inputmode="numeric" placeholder="0" /></div>
+          <div><label>IVA 19%</label><input id="f-iva" readonly style="background:#F8FAFC;" value="$0" /></div>
+          <div><label>Total ($)</label><input id="f-total" inputmode="numeric" placeholder="0" /></div>
+        </div>
+      `,
+      `<button id="m-cancel" class="btn btn-soft">Cancelar</button><button id="m-save" class="btn btn-primary">Guardar Factura</button>`
+    );
+
+    const syncFromNeto = (neto) => {
+      const afecta = $('f-tipo').value === 'afecta';
+      const iva = afecta ? Math.round(neto * 0.19) : 0;
+      $('f-iva').value = fmtCL(iva);
+      $('f-total').value = fmtInputCL(neto + iva);
+    };
+    const syncFromTotal = (total) => {
+      const afecta = $('f-tipo').value === 'afecta';
+      const neto = afecta ? Math.round(total / 1.19) : total;
+      const iva = total - neto;
+      $('f-neto').value = fmtInputCL(neto);
+      $('f-iva').value = fmtCL(iva);
+    };
+
+    bindMoneyInput($('f-neto'), syncFromNeto);
+    bindMoneyInput($('f-total'), syncFromTotal);
+    $('f-tipo').addEventListener('change', () => syncFromNeto(parseCL($('f-neto').value)));
+
+    $('f-file').addEventListener('change', (e) => {
+      selectedFile = e.target.files[0] || null;
+      if (selectedFile) {
+        $('f-preview').src = URL.createObjectURL(selectedFile);
+        $('f-preview').classList.remove('hidden');
+      }
+    });
+
+    const applyScanResult = (text) => {
+      const parsed = parseSIICode(text);
+      if (parsed.proveedor) $('f-prov').value = parsed.proveedor;
+      if (parsed.folio) $('f-folio').value = parsed.folio;
+      if (parsed.fecha) $('f-fecha').value = parsed.fecha;
+      $('f-tipo').value = parsed.tipo;
+      if (parsed.total > 0) {
+        $('f-total').value = fmtInputCL(parsed.total);
+        syncFromTotal(parsed.total);
+      }
+      stopScanner();
+      $('scan-wrap').classList.add('hidden');
+      showToast('Código leído y campos rellenados');
+    };
+
+    const startScan = async () => {
+      $('scan-wrap').classList.remove('hidden');
+      try {
+        const video = $('scanner-video');
+        if ('BarcodeDetector' in window) {
+          const detector = new BarcodeDetector({ formats: ['qr_code', 'pdf417'] });
+          const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+          state.scannerStream = stream;
+          video.srcObject = stream;
+          await video.play();
+          let active = true;
+          state.scannerStop = () => { active = false; };
+          const loop = async () => {
+            if (!active) return;
+            try {
+              const codes = await detector.detect(video);
+              if (codes.length) { applyScanResult(codes[0].rawValue); return; }
+            } catch {}
+            requestAnimationFrame(loop);
+          };
+          loop();
+        } else if (window.ZXing) {
+          const reader = new ZXing.BrowserMultiFormatReader();
+          state.scannerStop = () => reader.reset();
+          reader.decodeFromVideoDevice(null, video, (res) => {
+            if (res) applyScanResult(res.getText());
+          });
+        } else {
+          $('scan-status').textContent = 'Escáner no soportado en este navegador. Ingresa los datos manualmente o sube la foto.';
+        }
+      } catch (err) {
+        $('scan-status').textContent = 'No se pudo abrir la cámara: ' + err.message;
+      }
+    };
+
+    $('btn-start-scan').addEventListener('click', startScan);
+    $('btn-stop-scan').addEventListener('click', () => { stopScanner(); $('scan-wrap').classList.add('hidden'); });
+    $('m-cancel').addEventListener('click', closeModal);
+
+    $('m-save').addEventListener('click', async () => {
+      const btn = $('m-save');
+      const proveedor = $('f-prov').value.trim();
+      const neto = parseCL($('f-neto').value);
+      const total = parseCL($('f-total').value);
+      const tipo = $('f-tipo').value;
+      const iva = tipo === 'afecta' ? (total - neto) : 0;
+      if (!proveedor || !neto) return showToast('Ingresa proveedor y monto');
+
+      btn.disabled = true; btn.textContent = 'Guardando...';
+      try {
+        const foto_url = selectedFile ? await uploadPhoto(selectedFile) : '';
+        const { error } = await sb.from('facturas').insert({
+          obra_id: state.currentObraId, fecha: $('f-fecha').value, folio: $('f-folio').value.trim(),
+          proveedor, tipo, monto_neto: neto, iva, monto_total: total || neto + iva, foto_url
+        });
+        if (error) throw error;
+        closeModal();
+        showToast('Factura guardada');
+        await loadAllData();
+      } catch (err) {
+        showToast('Error: ' + err.message);
+        btn.disabled = false; btn.textContent = 'Guardar Factura';
+      }
+    });
+
+    if (mode === 'qr') startScan();
+    if (mode === 'foto') $('f-file').click();
+  }
+
+  // MODAL BOLETA O POST VENTA
+  function openSimpleGastoModal(table, title) {
+    let selectedFile = null;
+    openModal(
+      title,
+      `
+        <div class="grid-2">
+          <div><label>Fecha</label><input id="g-fecha" type="date" value="${todayISO()}" /></div>
+          <div><label>Monto ($)</label><input id="g-monto" inputmode="numeric" placeholder="0" /></div>
+        </div>
+        <div><label>Descripción</label><input id="g-desc" placeholder="Detalle del gasto" /></div>
+        <label class="btn btn-soft btn-sm" style="width:fit-content; cursor:pointer;">
+          📷 Foto comprobante (opcional)
+          <input id="g-file" type="file" accept="image/*" capture="environment" class="hidden" />
+        </label>
+        <img id="g-preview" class="foto-preview hidden" />
+      `,
+      `<button id="m-cancel" class="btn btn-soft">Cancelar</button><button id="m-save" class="btn btn-primary">Guardar</button>`
+    );
+    bindMoneyInput($('g-monto'));
+    $('g-file').addEventListener('change', (e) => {
+      selectedFile = e.target.files[0] || null;
+      if (selectedFile) { $('g-preview').src = URL.createObjectURL(selectedFile); $('g-preview').classList.remove('hidden'); }
+    });
+    $('m-cancel').addEventListener('click', closeModal);
+    $('m-save').addEventListener('click', async () => {
+      const desc = $('g-desc').value.trim();
+      const monto = parseCL($('g-monto').value);
+      if (!desc || !monto) return showToast('Completa descripción y monto');
+      const btn = $('m-save'); btn.disabled = true; btn.textContent = 'Guardando...';
+      try {
+        const foto_url = selectedFile ? await uploadPhoto(selectedFile) : '';
+        const { error } = await sb.from(table).insert({
+          obra_id: state.currentObraId, fecha: $('g-fecha').value, descripcion: desc, monto, foto_url
+        });
+        if (error) throw error;
+        closeModal(); showToast('Guardado'); await loadAllData();
+      } catch (err) {
+        showToast('Error: ' + err.message); btn.disabled = false; btn.textContent = 'Guardar';
+      }
+    });
+  }
+
+  // MODAL MAESTRO
+  function openMaestroModal() {
+    openModal(
+      'Nuevo Maestro / Trato',
+      `
+        <div><label>Nombre del Maestro</label><input id="ma-nom" placeholder="Ej: Juan Pérez" /></div>
+        <div class="grid-2">
+          <div><label>Especialidad</label><input id="ma-esp" placeholder="Ej: Carpintero / Eléctrico" /></div>
+          <div><label>Monto del Trato ($)</label><input id="ma-trato" inputmode="numeric" placeholder="0" /></div>
+        </div>
+      `,
+      `<button id="m-cancel" class="btn btn-soft">Cancelar</button><button id="m-save" class="btn btn-primary">Guardar</button>`
+    );
+    bindMoneyInput($('ma-trato'));
+    $('m-cancel').addEventListener('click', closeModal);
+    $('m-save').addEventListener('click', async () => {
+      const nombre = $('ma-nom').value.trim();
+      const monto_trato = parseCL($('ma-trato').value);
+      if (!nombre || !monto_trato) return showToast('Ingresa nombre y monto del trato');
+      const { error } = await sb.from('maestros').insert({
+        obra_id: state.currentObraId, nombre, especialidad: $('ma-esp').value.trim(), monto_trato
+      });
+      if (error) return showToast('Error: ' + error.message);
+      closeModal(); showToast('Maestro agregado'); await loadAllData();
+    });
+  }
+
+  // MODAL ABONO MAESTRO
+  function openAbonoModal(maestroId) {
+    openModal(
+      'Registrar Abono a Maestro',
+      `
+        <div class="grid-2">
+          <div><label>Fecha</label><input id="ab-fecha" type="date" value="${todayISO()}" /></div>
+          <div><label>Monto Abono ($)</label><input id="ab-monto" inputmode="numeric" placeholder="0" /></div>
+        </div>
+        <div class="grid-2">
+          <div>
+            <label>Medio de Pago</label>
+            <select id="ab-medio">
+              <option>Transferencia</option><option>Efectivo</option><option>Cheque</option><option>Otro</option>
+            </select>
+          </div>
+          <div><label>Nota (opcional)</label><input id="ab-nota" placeholder="Ej: Avance 50%" /></div>
+        </div>
+      `,
+      `<button id="m-cancel" class="btn btn-soft">Cancelar</button><button id="m-save" class="btn btn-primary">Guardar Abono</button>`
+    );
+    bindMoneyInput($('ab-monto'));
+    $('m-cancel').addEventListener('click', closeModal);
+    $('m-save').addEventListener('click', async () => {
+      const monto = parseCL($('ab-monto').value);
+      if (!monto) return showToast('Ingresa un monto');
+      const { error } = await sb.from('abonos_maestros').insert({
+        maestro_id: maestroId, obra_id: state.currentObraId,
+        fecha: $('ab-fecha').value, monto, medio_pago: $('ab-medio').value, nota: $('ab-nota').value.trim()
+      });
+      if (error) return showToast('Error: ' + error.message);
+      closeModal(); showToast('Abono registrado'); await loadAllData();
+    });
+  }
+
+  // MODAL SUBCONTRATO
+  function openSubcontratoModal() {
+    openModal(
+      'Nuevo Subcontrato',
+      `
+        <div class="grid-2">
+          <div><label>Fecha</label><input id="s-fecha" type="date" value="${todayISO()}" /></div>
+          <div><label>Contratista</label><input id="s-cont" placeholder="Nombre o empresa" /></div>
+        </div>
+        <div><label>Descripción</label><input id="s-desc" placeholder="Ej: Instalación climatización" /></div>
+        <div class="grid-2">
+          <div>
+            <label>Documento</label>
+            <select id="s-fac"><option value="true">Con Factura (Recupera IVA)</option><option value="false">Sin Factura</option></select>
+          </div>
+          <div>
+            <label>Estado</label>
+            <select id="s-est"><option value="pendiente">Pendiente</option><option value="pagado">Pagado</option></select>
+          </div>
+        </div>
+        <div class="grid-3">
+          <div><label>Monto Neto ($)</label><input id="s-neto" inputmode="numeric" placeholder="0" /></div>
+          <div><label>IVA 19%</label><input id="s-iva" readonly style="background:#F8FAFC;" value="$0" /></div>
+          <div><label>Total ($)</label><input id="s-total" readonly style="background:#F8FAFC; font-weight:700;" value="$0" /></div>
+        </div>
+      `,
+      `<button id="m-cancel" class="btn btn-soft">Cancelar</button><button id="m-save" class="btn btn-primary">Guardar</button>`
+    );
+    const recalc = () => {
+      const neto = parseCL($('s-neto').value);
+      const conFac = $('s-fac').value === 'true';
+      const iva = conFac ? Math.round(neto * 0.19) : 0;
+      $('s-iva').value = fmtCL(iva);
+      $('s-total').value = fmtCL(neto + iva);
+    };
+    bindMoneyInput($('s-neto'), recalc);
+    $('s-fac').addEventListener('change', recalc);
+    $('m-cancel').addEventListener('click', closeModal);
+    $('m-save').addEventListener('click', async () => {
+      const contratista = $('s-cont').value.trim();
+      const neto = parseCL($('s-neto').value);
+      const con_factura = $('s-fac').value === 'true';
+      const iva = con_factura ? Math.round(neto * 0.19) : 0;
+      if (!contratista || !neto) return showToast('Completa contratista y monto');
+      const { error } = await sb.from('subcontratos').insert({
+        obra_id: state.currentObraId, fecha: $('s-fecha').value, contratista,
+        descripcion: $('s-desc').value.trim(), con_factura,
+        monto_neto: neto, iva, monto_total: neto + iva, estado: $('s-est').value
+      });
+      if (error) return showToast('Error: ' + error.message);
+      closeModal(); showToast('Subcontrato guardado'); await loadAllData();
+    });
+  }
+
+  // EXPORTAR CSV COMPATIBLE CON EXCEL CHILE
+  function exportCSV() {
+    const obra = state.obras.find(o => o.id === state.currentObraId);
+    if (!obra) return;
+    const c = calcObra(obra);
+    const rows = [['Tipo', 'Fecha', 'Detalle', 'Neto/Monto', 'IVA', 'Total', 'Estado']];
+    c.facs.forEach(f => rows.push(['Factura ' + f.tipo, f.fecha, `${f.proveedor} ${f.folio}`, f.monto_neto, f.iva, f.monto_total, 'Registrada']));
+    c.bols.forEach(b => rows.push(['Boleta', b.fecha, b.descripcion, b.monto, 0, b.monto, 'Pagada']));
+    c.maes.forEach(m => {
+      const pag = c.abos.filter(a => a.maestro_id === m.id).reduce((s, a) => s + Number(a.monto || 0), 0);
+      rows.push(['Maestro Trato', '', `${m.nombre} (${m.especialidad})`, m.monto_trato, 0, m.monto_trato, `Pagado ${pag}`]);
+    });
+    c.subs.forEach(s => rows.push(['Subcontrato', s.fecha, `${s.contratista} - ${s.descripcion}`, s.monto_neto, s.iva, s.monto_total, s.estado]));
+    c.pvs.forEach(p => rows.push(['Post Venta', p.fecha, p.descripcion, p.monto, 0, p.monto, 'Post Venta']));
+
+    const csv = '\uFEFF' + rows.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(';')).join('\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+    a.download = `ObraControl_${obra.nombre.replace(/\s+/g, '_')}.csv`;
+    a.click();
+  }
+
+  function esc(str) {
+    return String(str || '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+  }
+
+  // AUTENTICACIÓN Y ARRANQUE
+  async function handleSession(session) {
+    state.user = session?.user || null;
+    if (state.user) {
+      $('user-email').textContent = state.user.email;
+      $('user-email').classList.remove('hidden');
+      $('btn-logout').classList.remove('hidden');
+      await loadAllData();
+    } else {
+      $('user-email').classList.add('hidden');
+      $('btn-logout').classList.add('hidden');
+      $('view-home').classList.add('hidden');
+      $('view-obra').classList.add('hidden');
+      $('view-auth').classList.remove('hidden');
+    }
+  }
+
+  function bindGlobalEvents() {
+    $('btn-login').addEventListener('click', async () => {
+      $('auth-msg').textContent = '';
+      const { error } = await sb.auth.signInWithPassword({
+        email: $('auth-email').value.trim(), password: $('auth-pass').value
+      });
+      if (error) $('auth-msg').textContent = error.message;
+    });
+
+    $('btn-signup').addEventListener('click', async () => {
+      $('auth-msg').textContent = '';
+      const { error } = await sb.auth.signUp({
+        email: $('auth-email').value.trim(), password: $('auth-pass').value
+      });
+      if (error) $('auth-msg').textContent = error.message;
+      else showToast('Cuenta creada. Si tienes confirmación activa, revisa tu correo.');
+    });
+
+    $('btn-logout').addEventListener('click', async () => {
+      state.currentObraId = null;
+      await sb.auth.signOut();
+    });
+
+    $('select-year').addEventListener('change', (e) => { state.selectedYear = e.target.value; renderHome(); });
+    $('select-filter').addEventListener('change', (e) => { state.filterEstado = e.target.value; renderHome(); });
+    $('btn-nueva-obra').addEventListener('click', () => openObraModal(null));
+    $('btn-volver').addEventListener('click', () => { state.currentObraId = null; renderHome(); });
+    $('btn-editar-obra').addEventListener('click', () => {
+      const obra = state.obras.find(o => o.id === state.currentObraId);
+      if (obra) openObraModal(obra);
+    });
+    $('btn-export-csv').addEventListener('click', exportCSV);
+
+    $('btn-fac-qr').addEventListener('click', () => openFacturaModal('qr'));
+    $('btn-fac-foto').addEventListener('click', () => openFacturaModal('foto'));
+    $('btn-fac-add').addEventListener('click', () => openFacturaModal('manual'));
+    $('btn-bol-add').addEventListener('click', () => openSimpleGastoModal('boletas', 'Agregar Boleta'));
+    $('btn-mae-add').addEventListener('click', openMaestroModal);
+    $('btn-sub-add').addEventListener('click', openSubcontratoModal);
+    $('btn-pv-add').addEventListener('click', () => openSimpleGastoModal('post_venta', 'Agregar Gasto Post Venta'));
+
+    $('modal-close').addEventListener('click', closeModal);
+    $('img-close').addEventListener('click', () => $('img-modal').classList.add('hidden'));
+  }
+
+  bindGlobalEvents();
+  sb.auth.getSession().then(({ data }) => handleSession(data.session));
+  sb.auth.onAuthStateChange((_ev, session) => handleSession(session));
+})();
+</script>
+</body>
+</html>
