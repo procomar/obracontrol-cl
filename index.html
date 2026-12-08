@@ -884,10 +884,11 @@
           <div><span>Monto</span><strong>${fmtCL(g.monto)}</strong></div>
         </div>
       `,
-      `<button id="gd-del" class="btn btn-danger" style="margin-right:auto;">🗑️ Eliminar</button><button id="gd-cerrar" class="btn btn-primary">Cerrar</button>`
+      `<button id="gd-del" class="btn btn-danger" style="margin-right:auto;">🗑️ Eliminar</button><button id="gd-edit" class="btn btn-soft">✏️ Editar</button><button id="gd-cerrar" class="btn btn-primary">Cerrar</button>`
     );
     if ($('gd-foto')) $('gd-foto').addEventListener('click', () => { $('img-full').src = g.foto_url; $('img-modal').classList.remove('hidden'); });
     $('gd-cerrar').addEventListener('click', closeModal);
+    $('gd-edit').addEventListener('click', () => openSimpleGastoModal(table, '', g));
     $('gd-del').addEventListener('click', async () => {
       if (!confirm('¿Eliminar este registro?')) return;
       const { error } = await sb.from(table).delete().eq('id', g.id);
@@ -919,14 +920,18 @@
           ${abonos.length ? abonos.map(a => `
             <div class="abono-row">
               <span>${a.fecha} · ${esc(a.medio_pago)} ${a.nota ? `(${esc(a.nota)})` : ''}</span>
-              <span><strong>${fmtCL(a.monto)}</strong> <button class="btn btn-danger btn-sm" style="padding:2px 6px; margin-left:6px;" data-del-abono="${a.id}">✕</button></span>
+              <span><strong>${fmtCL(a.monto)}</strong> <button class="btn btn-soft btn-sm" style="padding:2px 6px; margin-left:6px;" data-edit-abono="${a.id}">✏️</button><button class="btn btn-danger btn-sm" style="padding:2px 6px; margin-left:6px;" data-del-abono="${a.id}">✕</button></span>
             </div>`).join('') : '<div class="empty">Sin abonos todavía.</div>'}
         </div>
       `,
-      `<button id="md-del" class="btn btn-danger" style="margin-right:auto;">🗑️ Eliminar maestro</button><button id="md-abono" class="btn btn-soft">+ Abono</button><button id="md-cerrar" class="btn btn-primary">Cerrar</button>`
+      `<button id="md-del" class="btn btn-danger" style="margin-right:auto;">🗑️ Eliminar maestro</button><button id="md-edit" class="btn btn-soft">✏️ Editar trato</button><button id="md-abono" class="btn btn-soft">+ Abono</button><button id="md-cerrar" class="btn btn-primary">Cerrar</button>`
     );
     $('md-cerrar').addEventListener('click', closeModal);
     $('md-abono').addEventListener('click', () => openAbonoModal(m.id));
+    $('md-edit').addEventListener('click', () => openMaestroModal(m));
+    $('modal-body').querySelectorAll('[data-edit-abono]').forEach(btn => btn.addEventListener('click', () => {
+      const a = abonos.find(x => String(x.id) === String(btn.dataset.editAbono)); if (a) openAbonoModal(m.id, a);
+    }));
     $('modal-body').querySelectorAll('[data-del-abono]').forEach(btn => btn.addEventListener('click', async () => {
       if (!confirm('¿Eliminar este abono?')) return;
       const { error } = await sb.from('abonos_maestros').delete().eq('id', btn.dataset.delAbono);
@@ -962,10 +967,12 @@
         </div>
       `,
       `<button id="sd-del" class="btn btn-danger" style="margin-right:auto;">🗑️ Eliminar</button>
+       <button id="sd-edit" class="btn btn-soft">✏️ Editar</button>
        <button id="sd-estado" class="btn btn-soft">${s.estado === 'pagado' ? 'Marcar pendiente' : 'Marcar pagado'}</button>
        <button id="sd-cerrar" class="btn btn-primary">Cerrar</button>`
     );
     $('sd-cerrar').addEventListener('click', closeModal);
+    $('sd-edit').addEventListener('click', () => openSubcontratoModal(s));
     $('sd-estado').addEventListener('click', async () => {
       const nuevo = s.estado === 'pagado' ? 'pendiente' : 'pagado';
       const { error } = await sb.from('subcontratos').update({ estado: nuevo }).eq('id', s.id);
@@ -1432,16 +1439,16 @@
   }
 
   // MODAL BOLETA O POST VENTA
-  function openSimpleGastoModal(table, title) {
+  function openSimpleGastoModal(table, title, rec = null) {
     let selectedFile = null;
     openModal(
-      title,
+      rec ? 'Editar ' + (table === 'boletas' ? 'Boleta' : 'registro') : title,
       `
         <div class="grid-2">
-          <div><label>Fecha</label><input id="g-fecha" type="date" value="${todayISO()}" /></div>
-          <div><label>Monto ($)</label><input id="g-monto" inputmode="numeric" placeholder="0" /></div>
+          <div><label>Fecha</label><input id="g-fecha" type="date" value="${rec?.fecha || todayISO()}" /></div>
+          <div><label>Monto ($)</label><input id="g-monto" inputmode="numeric" placeholder="0" value="${rec ? fmtInputCL(rec.monto) : ''}" /></div>
         </div>
-        <div><label>Descripción</label><input id="g-desc" placeholder="Detalle del gasto" /></div>
+        <div><label>Descripción</label><input id="g-desc" placeholder="Detalle del gasto" value="${esc(rec?.descripcion || '')}" /></div>
         <label class="btn btn-soft btn-sm" style="width:fit-content; cursor:pointer;">
           📷 Foto comprobante (opcional)
           <input id="g-file" type="file" accept="image/*" capture="environment" class="hidden" />
@@ -1462,10 +1469,10 @@
       if (!desc || !monto) return showToast('Completa descripción y monto');
       const btn = $('m-save'); btn.disabled = true; btn.textContent = 'Guardando...';
       try {
-        const foto_url = selectedFile ? await uploadPhoto(selectedFile) : '';
-        const { error } = await sb.from(table).insert({
-          obra_id: state.currentObraId, fecha: $('g-fecha').value, descripcion: desc, monto, foto_url
-        });
+        const foto_url = selectedFile ? await uploadPhoto(selectedFile) : (rec?.foto_url || '');
+        const { error } = rec
+          ? await sb.from(table).update({ fecha: $('g-fecha').value, descripcion: desc, monto, foto_url }).eq('id', rec.id)
+          : await sb.from(table).insert({ obra_id: state.currentObraId, fecha: $('g-fecha').value, descripcion: desc, monto, foto_url });
         if (error) throw error;
         closeModal(); showToast('Guardado'); await loadAllData();
       } catch (err) {
@@ -1475,14 +1482,14 @@
   }
 
   // MODAL MAESTRO
-  function openMaestroModal() {
+  function openMaestroModal(rec = null) {
     openModal(
-      'Nuevo Maestro / Trato',
+      rec ? 'Editar Maestro / Trato' : 'Nuevo Maestro / Trato',
       `
-        <div><label>Nombre del Maestro</label><input id="ma-nom" placeholder="Ej: Juan Pérez" /></div>
+        <div><label>Nombre del Maestro</label><input id="ma-nom" placeholder="Ej: Juan Pérez" value="${esc(rec?.nombre || '')}" /></div>
         <div class="grid-2">
-          <div><label>Especialidad</label><input id="ma-esp" placeholder="Ej: Carpintero / Eléctrico" /></div>
-          <div><label>Monto del Trato ($)</label><input id="ma-trato" inputmode="numeric" placeholder="0" /></div>
+          <div><label>Especialidad</label><input id="ma-esp" placeholder="Ej: Carpintero / Eléctrico" value="${esc(rec?.especialidad || '')}" /></div>
+          <div><label>Monto del Trato ($)</label><input id="ma-trato" inputmode="numeric" placeholder="0" value="${rec ? fmtInputCL(rec.monto_trato) : ''}" /></div>
         </div>
       `,
       `<button id="m-cancel" class="btn btn-soft">Cancelar</button><button id="m-save" class="btn btn-primary">Guardar</button>`
@@ -1493,22 +1500,24 @@
       const nombre = $('ma-nom').value.trim();
       const monto_trato = parseCL($('ma-trato').value);
       if (!nombre || !monto_trato) return showToast('Ingresa nombre y monto del trato');
-      const { error } = await sb.from('maestros').insert({
-        obra_id: state.currentObraId, nombre, especialidad: $('ma-esp').value.trim(), monto_trato
-      });
+      const datos = { nombre, especialidad: $('ma-esp').value.trim(), monto_trato };
+      const { error } = rec
+        ? await sb.from('maestros').update(datos).eq('id', rec.id)
+        : await sb.from('maestros').insert({ obra_id: state.currentObraId, ...datos });
       if (error) return showToast('Error: ' + error.message);
-      closeModal(); showToast('Maestro agregado'); await loadAllData();
+      closeModal(); showToast(rec ? 'Cambios guardados' : 'Maestro agregado'); await loadAllData();
+      if (rec) openMaestroDetalle(rec.id);
     });
   }
 
   // MODAL ABONO MAESTRO
-  function openAbonoModal(maestroId) {
+  function openAbonoModal(maestroId, rec = null) {
     openModal(
-      'Registrar Abono a Maestro',
+      rec ? 'Editar Abono' : 'Registrar Abono a Maestro',
       `
         <div class="grid-2">
-          <div><label>Fecha</label><input id="ab-fecha" type="date" value="${todayISO()}" /></div>
-          <div><label>Monto Abono ($)</label><input id="ab-monto" inputmode="numeric" placeholder="0" /></div>
+          <div><label>Fecha</label><input id="ab-fecha" type="date" value="${rec?.fecha || todayISO()}" /></div>
+          <div><label>Monto Abono ($)</label><input id="ab-monto" inputmode="numeric" placeholder="0" value="${rec ? fmtInputCL(rec.monto) : ''}" /></div>
         </div>
         <div class="grid-2">
           <div>
@@ -1517,35 +1526,37 @@
               <option>Transferencia</option><option>Efectivo</option><option>Cheque</option><option>Otro</option>
             </select>
           </div>
-          <div><label>Nota (opcional)</label><input id="ab-nota" placeholder="Ej: Avance 50%" /></div>
+          <div><label>Nota (opcional)</label><input id="ab-nota" placeholder="Ej: Avance 50%" value="${esc(rec?.nota || '')}" /></div>
         </div>
       `,
       `<button id="m-cancel" class="btn btn-soft">Cancelar</button><button id="m-save" class="btn btn-primary">Guardar Abono</button>`
     );
     bindMoneyInput($('ab-monto'));
+    if (rec?.medio_pago) $('ab-medio').value = rec.medio_pago;
     $('m-cancel').addEventListener('click', closeModal);
     $('m-save').addEventListener('click', async () => {
       const monto = parseCL($('ab-monto').value);
       if (!monto) return showToast('Ingresa un monto');
-      const { error } = await sb.from('abonos_maestros').insert({
-        maestro_id: maestroId, obra_id: state.currentObraId,
-        fecha: $('ab-fecha').value, monto, medio_pago: $('ab-medio').value, nota: $('ab-nota').value.trim()
-      });
+      const datos = { fecha: $('ab-fecha').value, monto, medio_pago: $('ab-medio').value, nota: $('ab-nota').value.trim() };
+      const { error } = rec
+        ? await sb.from('abonos_maestros').update(datos).eq('id', rec.id)
+        : await sb.from('abonos_maestros').insert({ maestro_id: maestroId, obra_id: state.currentObraId, ...datos });
       if (error) return showToast('Error: ' + error.message);
-      closeModal(); showToast('Abono registrado'); await loadAllData();
+      closeModal(); showToast(rec ? 'Abono actualizado' : 'Abono registrado'); await loadAllData();
+      openMaestroDetalle(maestroId);
     });
   }
 
   // MODAL SUBCONTRATO
-  function openSubcontratoModal() {
+  function openSubcontratoModal(rec = null) {
     openModal(
-      'Nuevo Subcontrato',
+      rec ? 'Editar Subcontrato' : 'Nuevo Subcontrato',
       `
         <div class="grid-2">
-          <div><label>Fecha</label><input id="s-fecha" type="date" value="${todayISO()}" /></div>
-          <div><label>Contratista</label><input id="s-cont" placeholder="Nombre o empresa" /></div>
+          <div><label>Fecha</label><input id="s-fecha" type="date" value="${rec?.fecha || todayISO()}" /></div>
+          <div><label>Contratista</label><input id="s-cont" placeholder="Nombre o empresa" value="${esc(rec?.contratista || '')}" /></div>
         </div>
-        <div><label>Descripción</label><input id="s-desc" placeholder="Ej: Instalación climatización" /></div>
+        <div><label>Descripción</label><input id="s-desc" placeholder="Ej: Instalación climatización" value="${esc(rec?.descripcion || '')}" /></div>
         <div class="grid-2">
           <div>
             <label>Documento</label>
@@ -1557,7 +1568,7 @@
           </div>
         </div>
         <div class="grid-3">
-          <div><label>Monto Neto ($)</label><input id="s-neto" inputmode="numeric" placeholder="0" /></div>
+          <div><label>Monto Neto ($)</label><input id="s-neto" inputmode="numeric" placeholder="0" value="${rec ? fmtInputCL(rec.monto_neto) : ''}" /></div>
           <div><label>IVA 19%</label><input id="s-iva" readonly style="background:#F8FAFC;" value="$0" /></div>
           <div><label>Total ($)</label><input id="s-total" readonly style="background:#F8FAFC; font-weight:700;" value="$0" /></div>
         </div>
@@ -1573,6 +1584,7 @@
     };
     bindMoneyInput($('s-neto'), recalc);
     $('s-fac').addEventListener('change', recalc);
+    if (rec) { $('s-fac').value = rec.con_factura ? 'true' : 'false'; $('s-est').value = rec.estado || 'pendiente'; recalc(); }
     $('m-cancel').addEventListener('click', closeModal);
     $('m-save').addEventListener('click', async () => {
       const contratista = $('s-cont').value.trim();
@@ -1580,13 +1592,14 @@
       const con_factura = $('s-fac').value === 'true';
       const iva = con_factura ? Math.round(neto * 0.19) : 0;
       if (!contratista || !neto) return showToast('Completa contratista y monto');
-      const { error } = await sb.from('subcontratos').insert({
-        obra_id: state.currentObraId, fecha: $('s-fecha').value, contratista,
-        descripcion: $('s-desc').value.trim(), con_factura,
-        monto_neto: neto, iva, monto_total: neto + iva, estado: $('s-est').value
-      });
+      const datos = { fecha: $('s-fecha').value, contratista, descripcion: $('s-desc').value.trim(), con_factura,
+        monto_neto: neto, iva, monto_total: neto + iva, estado: $('s-est').value };
+      const { error } = rec
+        ? await sb.from('subcontratos').update(datos).eq('id', rec.id)
+        : await sb.from('subcontratos').insert({ obra_id: state.currentObraId, ...datos });
       if (error) return showToast('Error: ' + error.message);
-      closeModal(); showToast('Subcontrato guardado'); await loadAllData();
+      closeModal(); showToast(rec ? 'Cambios guardados' : 'Subcontrato guardado'); await loadAllData();
+      if (rec) openSubDetalle(rec.id);
     });
   }
 
@@ -1687,11 +1700,58 @@
         ${Array.isArray(det) && det.length ? `<div><label>Detalle</label>${det.map(it =>
           `<div class="abono-row"><span>${esc(it.cantidad ? it.cantidad + ' × ' : '')}${esc(it.descripcion)}</span><strong>${fmtCL(it.total)}</strong></div>`).join('')}</div>` : ''}
       `,
-      `<button id="det-del" class="btn btn-danger" style="margin-right:auto;">🗑️ Eliminar factura</button><button id="det-cerrar" class="btn btn-primary">Cerrar</button>`
+      `<button id="det-del" class="btn btn-danger" style="margin-right:auto;">🗑️ Eliminar factura</button><button id="det-edit" class="btn btn-soft">✏️ Editar</button><button id="det-cerrar" class="btn btn-primary">Cerrar</button>`
     );
     if ($('det-foto')) $('det-foto').addEventListener('click', () => { $('img-full').src = f.foto_url; $('img-modal').classList.remove('hidden'); });
     $('det-cerrar').addEventListener('click', closeModal);
+    $('det-edit').addEventListener('click', () => openFacturaEdit(f));
     $('det-del').addEventListener('click', async () => { if (await borrarFactura(f.id)) closeModal(); });
+  }
+
+  // EDITAR FACTURA (mantiene foto y detalle leído)
+  function openFacturaEdit(f) {
+    openModal(
+      'Editar Factura',
+      `
+        <div class="grid-2">
+          <div><label>Fecha</label><input id="ef-fecha" type="date" value="${f.fecha || todayISO()}" /></div>
+          <div><label>Folio</label><input id="ef-folio" value="${esc(f.folio || '')}" /></div>
+        </div>
+        <div><label>Proveedor</label><input id="ef-prov" value="${esc(f.proveedor || '')}" /></div>
+        <div><label>RUT Proveedor</label><input id="ef-rut" value="${esc(f.rut_proveedor || '')}" /></div>
+        <div><label>Detalle del material</label><input id="ef-desc" maxlength="120" value="${esc(f.descripcion || '')}" /></div>
+        <div><label>Tipo de Factura</label><select id="ef-tipo"><option value="afecta">Factura Afecta (Recupera 19% IVA)</option><option value="exenta">Factura Exenta</option></select></div>
+        <div class="grid-3">
+          <div><label>Neto ($)</label><input id="ef-neto" inputmode="numeric" value="${fmtInputCL(f.monto_neto || '')}" /></div>
+          <div><label>IVA</label><input id="ef-iva" readonly style="background:#F8FAFC;" /></div>
+          <div><label>Total ($)</label><input id="ef-total" inputmode="numeric" value="${fmtInputCL(f.monto_total || '')}" /></div>
+        </div>
+      `,
+      `<button id="m-cancel" class="btn btn-soft">Cancelar</button><button id="m-save" class="btn btn-primary">Guardar cambios</button>`
+    );
+    $('ef-tipo').value = f.tipo === 'exenta' ? 'exenta' : 'afecta';
+    const afecta = () => $('ef-tipo').value === 'afecta';
+    const desdeNeto = () => { const n = parseCL($('ef-neto').value); const iva = afecta() ? Math.round(n * 0.19) : 0; $('ef-iva').value = fmtCL(iva); $('ef-total').value = fmtInputCL(n + iva); };
+    const desdeTotal = () => { const t = parseCL($('ef-total').value); const n = afecta() ? Math.round(t / 1.19) : t; $('ef-neto').value = fmtInputCL(n); $('ef-iva').value = fmtCL(t - n); };
+    bindMoneyInput($('ef-neto'), desdeNeto);
+    bindMoneyInput($('ef-total'), desdeTotal);
+    $('ef-tipo').addEventListener('change', desdeNeto);
+    $('ef-iva').value = fmtCL(f.iva || 0);
+    $('m-cancel').addEventListener('click', () => openFacturaDetalle(f.id));
+    $('m-save').addEventListener('click', async () => {
+      const proveedor = $('ef-prov').value.trim();
+      const neto = parseCL($('ef-neto').value);
+      const total = parseCL($('ef-total').value) || neto;
+      if (!proveedor || !neto) return showToast('Ingresa proveedor y monto');
+      const tipo = $('ef-tipo').value;
+      const datos = { fecha: $('ef-fecha').value, folio: $('ef-folio').value.trim(), proveedor,
+        rut_proveedor: $('ef-rut').value.trim(), descripcion: $('ef-desc').value.trim(), tipo,
+        monto_neto: neto, iva: tipo === 'afecta' ? total - neto : 0, monto_total: tipo === 'afecta' ? total : neto };
+      const btn = $('m-save'); btn.disabled = true; btn.textContent = 'Guardando...';
+      const { error } = await sb.from('facturas').update(datos).eq('id', f.id);
+      if (error) { btn.disabled = false; btn.textContent = 'Guardar cambios'; return showToast('Error: ' + error.message); }
+      showToast('Factura actualizada'); await loadAllData(); openFacturaDetalle(f.id);
+    });
   }
 
   // EXPORTAR CSV COMPATIBLE CON EXCEL CHILE
@@ -1797,8 +1857,8 @@
     $('btn-fac-foto').addEventListener('click', () => openFacturaModal('foto'));
     $('btn-fac-add').addEventListener('click', () => openFacturaModal('manual'));
     $('btn-bol-add').addEventListener('click', () => openSimpleGastoModal('boletas', 'Agregar Boleta'));
-    $('btn-mae-add').addEventListener('click', openMaestroModal);
-    $('btn-sub-add').addEventListener('click', openSubcontratoModal);
+    $('btn-mae-add').addEventListener('click', () => openMaestroModal());
+    $('btn-sub-add').addEventListener('click', () => openSubcontratoModal());
     $('btn-pv-add').addEventListener('click', () => openSimpleGastoModal('post_venta', 'Agregar Gasto Post Venta'));
 
     $('modal-close').addEventListener('click', closeModal);
