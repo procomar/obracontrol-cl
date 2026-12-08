@@ -467,6 +467,27 @@
     t._timer = setTimeout(() => t.classList.add('hidden'), 2800);
   }
 
+  // PLAZO DE LA OBRA
+  function addDias(iso, n) { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); }
+  function fmtFechaCL(iso) { const [y, m, d] = String(iso).split('-'); return `${d}/${m}/${y}`; }
+  function plazoInfo(o) {
+    const pl = Number(o.plazo_dias) || 0;
+    if (!pl || !o.fecha_inicio) return null;
+    const fin = addDias(o.fecha_inicio, pl);
+    const hoy = new Date(); hoy.setHours(12, 0, 0, 0);
+    const quedan = Math.round((new Date(fin + 'T12:00:00') - hoy) / 86400000);
+    const usados = Math.max(0, pl - quedan);
+    const pct = Math.min(100, Math.round(usados / pl * 100));
+    let color, txt;
+    if (o.estado === 'finalizada') { color = '#64748B'; txt = 'Obra finalizada'; }
+    else if (quedan < 0) { color = '#B91C1C'; txt = `⛔ Vencido hace ${-quedan} día${quedan === -1 ? '' : 's'}`; }
+    else if (quedan <= 7) { color = '#DC2626'; txt = '🚨 Crítico: última semana'; }
+    else if (quedan <= 15) { color = '#EA580C'; txt = '⚠️ Quedan menos de 15 días'; }
+    else if (quedan <= 30) { color = '#CA8A04'; txt = 'Atento: menos de 30 días'; }
+    else { color = '#16A34A'; txt = 'En plazo'; }
+    return { pl, fin, quedan, pct, color, txt };
+  }
+
   function semaforoClass(utilidad, neto) {
     if (utilidad < 0) return { cls: 'sem-red', txt: 'Pérdida' };
     const pct = neto > 0 ? (utilidad / neto) * 100 : 0;
@@ -707,6 +728,7 @@
             <div>
               <div class="obra-title">${esc(o.nombre)}</div>
               <div class="obra-meta">📍 ${esc(o.localidad)} · Inicio: ${o.fecha_inicio}</div>
+              ${(() => { const p = plazoInfo(o); return p && o.estado !== 'finalizada' ? `<div class="obra-meta" style="font-weight:700; color:${p.color};">⏱️ ${p.quedan >= 0 ? `Quedan ${p.quedan} días` : `Vencido hace ${-p.quedan} días`} · Término ${fmtFechaCL(p.fin)}</div>` : ''; })()}
             </div>
             <span class="badge ${o.estado === 'ejecucion' ? 'badge-ej' : 'badge-fin'}">
               ${o.estado === 'ejecucion' ? 'En Ejecución' : 'Finalizada'}
@@ -746,7 +768,15 @@
     $('det-nombre').textContent = obra.nombre;
     $('det-meta').textContent = `📍 ${obra.localidad} · Inicio: ${obra.fecha_inicio} · ${obra.estado === 'ejecucion' ? 'En Ejecución' : 'Finalizada'}`;
 
-    $('obra-kpis').innerHTML = `
+    const pz = plazoInfo(obra);
+    const plazoKPI = pz ? `
+      <div class="kpi" style="border-left:5px solid ${pz.color};">
+        <div class="k-label">Plazo (${pz.pl} días)</div>
+        <div class="k-val" style="color:${pz.color}; font-size:1.6rem;">${pz.quedan >= 0 ? pz.quedan + ' días' : 'Vencido'}</div>
+        <div class="k-sub" style="color:${pz.color};">${pz.txt} · Término ${fmtFechaCL(pz.fin)}</div>
+        <div style="background:var(--border); border-radius:99px; height:6px; overflow:hidden; margin-top:6px;"><div style="width:${pz.pct}%; height:100%; background:${pz.color};"></div></div>
+      </div>` : `<div class="kpi"><div class="k-label">Plazo</div><div class="k-sub" style="color:var(--muted);">Sin plazo. Agrégalo en ✏️ editar obra.</div></div>`;
+    $('obra-kpis').innerHTML = plazoKPI + `
       <div class="kpi"><div class="k-label">Contratado Neto</div><div class="k-val">${fmtCL(c.contratadoNeto)}</div><div class="k-sub">Total c/IVA: ${fmtCL(c.contratadoNeto + c.ivaDebito)}</div></div>
       <div class="kpi"><div class="k-label">Gastos Totales</div><div class="k-val">${fmtCL(c.gastosTotales)}</div></div>
       <div class="kpi"><div class="k-label">IVA en Recuperación</div><div class="k-val">${fmtCL(c.ivaRecuperacion)}</div></div>
@@ -1018,6 +1048,10 @@
           <div><label>Localidad</label><input id="m-loc" value="${esc(obra?.localidad || '')}" placeholder="Ej: San Fernando" /></div>
           <div><label>Fecha de Inicio</label><input id="m-fecha" type="date" value="${obra?.fecha_inicio || todayISO()}" /></div>
         </div>
+        <div class="grid-2">
+          <div><label>Plazo (días corridos)</label><input id="m-plazo" inputmode="numeric" value="${obra?.plazo_dias || ''}" placeholder="Ej: 90" /></div>
+          <div><label>Término (Auto)</label><input id="m-termino" readonly style="background:#F8FAFC;" /></div>
+        </div>
         <div class="grid-3">
           <div><label>Valor Neto ($)</label><input id="m-neto" inputmode="numeric" value="${fmtInputCL(obra?.valor_neto || '')}" placeholder="0" /></div>
           <div><label>IVA 19% (Auto)</label><input id="m-iva" readonly style="background:#F8FAFC;" /></div>
@@ -1052,8 +1086,16 @@
         await loadAllData();
       });
     }
+    const calcTermino = () => {
+      const pl = parseInt($('m-plazo').value.replace(/\D/g, ''), 10);
+      $('m-termino').value = pl && $('m-fecha').value ? fmtFechaCL(addDias($('m-fecha').value, pl)) : '';
+    };
+    $('m-plazo').addEventListener('input', () => { $('m-plazo').value = $('m-plazo').value.replace(/\D/g, ''); calcTermino(); });
+    $('m-fecha').addEventListener('change', calcTermino);
+    calcTermino();
     $('m-save').addEventListener('click', async () => {
       const payload = {
+        plazo_dias: parseInt($('m-plazo').value, 10) || null,
         nombre: $('m-nombre').value.trim(),
         localidad: $('m-loc').value.trim(),
         fecha_inicio: $('m-fecha').value,
