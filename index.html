@@ -184,6 +184,7 @@
     .trato-monto { text-align: right; flex-shrink: 0; }
     .trato-monto small { display: block; font-size: .68rem; color: var(--muted); font-weight: 700; text-transform: uppercase; }
     .trato-monto strong { font-size: 1.35rem; font-weight: 800; color: var(--ink); white-space: nowrap; }
+    .trato-monto .trato-extra-note { display: block; font-size: .7rem; color: var(--muted); font-weight: 600; white-space: nowrap; margin-top: 2px; }
     .trato-bottom { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
     .trato-bottom div { background: #F3F8FC; border: 1px solid var(--border); border-radius: 8px; padding: 6px 9px; }
     .trato-bottom span { display: block; font-size: .7rem; color: var(--muted); font-weight: 700; text-transform: uppercase; }
@@ -460,8 +461,9 @@
   const state = {
     user: null,
     obras: [],
-    allMovs: { facturas: [], boletas: [], maestros: [], abonos: [], subcontratos: [], abonosSub: [], post_venta: [] },
+    allMovs: { facturas: [], boletas: [], maestros: [], abonos: [], subcontratos: [], abonosSub: [], tratosExtra: [], post_venta: [] },
     abonosSubOk: true,
+    tratosExtraOk: true,
     selectedYear: String(new Date().getFullYear()),
     filterEstado: 'ejecucion',
     currentObraId: null,
@@ -541,6 +543,14 @@
     return { total, abonos, sumAb, pagado, saldo, pct };
   }
 
+  // TRATO DE UN MAESTRO: trato principal + tratos extra (trabajos fuera del trato principal)
+  function tratoMae(m) {
+    const principal = Number(m.monto_trato || 0);
+    const extras = (state.allMovs.tratosExtra || []).filter(t => String(t.maestro_id) === String(m.id));
+    const sumExtras = extras.reduce((t, e) => t + Number(e.monto || 0), 0);
+    return { principal, extras, sumExtras, total: principal + sumExtras };
+  }
+
   // CÁLCULO FINANCIERO DE UNA OBRA
   function calcObra(obra) {
     const id = obra.id;
@@ -561,7 +571,7 @@
     let gastoMae = 0, saldoMae = 0;
     maes.forEach(m => {
       const pagado = abos.filter(a => a.maestro_id === m.id).reduce((s, a) => s + Number(a.monto || 0), 0);
-      const trato = Number(m.monto_trato || 0);
+      const trato = tratoMae(m).total;
       gastoMae += Math.max(trato, pagado);
       saldoMae += Math.max(0, trato - pagado);
     });
@@ -702,7 +712,7 @@
 
   // CARGA DE DATOS DESDE SUPABASE
   async function loadAllData() {
-    const [o, f, b, m, a, s, p, asb] = await Promise.all([
+    const [o, f, b, m, a, s, p, asb, tex] = await Promise.all([
       sb.from('obras').select('*').order('fecha_inicio', { ascending: false }),
       sb.from('facturas').select('*').order('fecha', { ascending: false }),
       sb.from('boletas').select('*').order('fecha', { ascending: false }),
@@ -710,16 +720,19 @@
       sb.from('abonos_maestros').select('*').order('fecha', { ascending: false }),
       sb.from('subcontratos').select('*').order('fecha', { ascending: false }),
       sb.from('post_venta').select('*').order('fecha', { ascending: false }),
-      sb.from('abonos_subcontratos').select('*').order('fecha', { ascending: false })
+      sb.from('abonos_subcontratos').select('*').order('fecha', { ascending: false }),
+      sb.from('tratos_extra_maestros').select('*').order('fecha', { ascending: false })
     ]);
     if (o.error) { showToast('Error cargando datos: ' + o.error.message); return; }
     state.obras = o.data || [];
     state.allMovs = {
       facturas: f.data || [], boletas: b.data || [], maestros: m.data || [],
       abonos: a.data || [], subcontratos: s.data || [], post_venta: p.data || [],
-      abonosSub: asb.data || []
+      abonosSub: asb.data || [],
+      tratosExtra: (tex && !tex.error && tex.data) || []
     };
     state.abonosSubOk = !asb.error;
+    state.tratosExtraOk = !!tex && !tex.error;
     renderYearSelector();
     if (!$('view-facturas').classList.contains('hidden')) renderFacturasList();
     else if (state.currentObraId) renderObraDetail();
@@ -896,11 +909,13 @@
 
     // MAESTROS (tarjeta: nombre, especialidad, trato grande; abajo pagado y saldo)
     $('list-maestros').innerHTML = c.maes.length ? c.maes.map(m => {
-      const trato = Number(m.monto_trato || 0);
+      const tm = tratoMae(m);
+      const trato = tm.total;
       const pagado = c.abos.filter(a => a.maestro_id === m.id).reduce((s, a) => s + Number(a.monto || 0), 0);
       const saldo = Math.max(0, trato - pagado);
       const pct = trato > 0 ? Math.min(100, Math.round(pagado / trato * 100)) : 0;
-      return tratoCardHTML({ attr: `data-maestro="${m.id}"`, icon: '👷', nombre: m.nombre, sub: m.especialidad || 'Sin especialidad', label: 'Trato', total: trato, pagado, saldo, pct });
+      const nota = tm.extras.length ? `Principal ${fmtCL(tm.principal)} + extras ${fmtCL(tm.sumExtras)}` : '';
+      return tratoCardHTML({ attr: `data-maestro="${m.id}"`, icon: '👷', nombre: m.nombre, sub: m.especialidad || 'Sin especialidad', label: tm.extras.length ? 'Trato total' : 'Trato', total: trato, pagado, saldo, pct, nota });
     }).join('') : `<div class="empty">Sin maestros registrados. Presiona "+ Agregar Maestro".</div>`;
 
     // SUBCONTRATOS (misma tarjeta: total, pagado y saldo)
@@ -961,7 +976,7 @@
             <div class="trato-name">${t.icon} <span class="mae-name">${esc(t.nombre)}</span></div>
             <div class="trato-esp">${esc(t.sub)}</div>
           </div>
-          <div class="trato-monto"><small>${t.label}</small><strong>${fmtCL(t.total)}</strong></div>
+          <div class="trato-monto"><small>${t.label}</small><strong>${fmtCL(t.total)}</strong>${t.nota ? `<span class="trato-extra-note">${esc(t.nota)}</span>` : ''}</div>
         </div>
         <div class="trato-bottom">
           <div><span>Pagado</span><strong style="color:var(--green-txt);">${fmtCL(t.pagado)}</strong></div>
@@ -1007,14 +1022,18 @@
     if (!m) return;
     const abonos = state.allMovs.abonos.filter(a => a.maestro_id === m.id);
     const pagado = abonos.reduce((s, a) => s + Number(a.monto || 0), 0);
-    const saldo = Math.max(0, Number(m.monto_trato || 0) - pagado);
-    const pct = Number(m.monto_trato) > 0 ? Math.min(100, Math.round(pagado / Number(m.monto_trato) * 100)) : 0;
+    const tm = tratoMae(m);
+    const extras = tm.extras;
+    const saldo = Math.max(0, tm.total - pagado);
+    const pct = tm.total > 0 ? Math.min(100, Math.round(pagado / tm.total * 100)) : 0;
     openModal(
       '👷 ' + m.nombre,
       `
         <div class="det-grid">
           <div><span>Especialidad</span>${esc(m.especialidad || '—')}</div>
-          <div><span>Monto del trato</span><strong>${fmtCL(m.monto_trato)}</strong></div>
+          <div><span>Trato principal</span>${fmtCL(tm.principal)}</div>
+          <div><span>Tratos extra (${extras.length})</span>${fmtCL(tm.sumExtras)}</div>
+          <div><span>Trato total</span><strong>${fmtCL(tm.total)}</strong></div>
           <div><span>Pagado</span>${fmtCL(pagado)} (${pct}%)</div>
           <div><span>Saldo</span><strong style="color:${saldo > 0 ? 'var(--red-txt)' : 'var(--green-txt)'}">${fmtCL(saldo)}</strong></div>
         </div>
@@ -1027,12 +1046,34 @@
               <span><strong>${fmtCL(a.monto)}</strong> <button class="btn btn-soft btn-sm" style="padding:2px 6px; margin-left:6px;" data-edit-abono="${a.id}">✏️</button><button class="btn btn-danger btn-sm" style="padding:2px 6px; margin-left:6px;" data-del-abono="${a.id}">✕</button></span>
             </div>`).join('') : '<div class="empty">Sin abonos todavía.</div>'}
         </div>
+        <div>
+          <label>Tratos extra (${extras.length})</label>
+          ${!state.tratosExtraOk ? '<div class="empty">Los tratos extra aún no están activados en la base de datos.</div>' :
+            extras.length ? extras.map(t => `
+            <div class="abono-row">
+              <span>${t.fecha || '—'} · ${esc(t.descripcion || 'Trabajo extra')}</span>
+              <span style="white-space:nowrap;"><strong>${fmtCL(t.monto)}</strong> <button class="btn btn-soft btn-sm" style="padding:2px 6px; margin-left:6px;" data-edit-extra="${t.id}">✏️</button><button class="btn btn-danger btn-sm" style="padding:2px 6px; margin-left:6px;" data-del-extra="${t.id}">✕</button></span>
+            </div>`).join('') : '<div class="empty">Sin tratos extra. Usa "+ Trato extra" si realiza otro trabajo fuera del trato principal.</div>'}
+        </div>
       `,
-      `<button id="md-del" class="btn btn-danger" style="margin-right:auto;">🗑️ Eliminar maestro</button><button id="md-edit" class="btn btn-soft">✏️ Editar trato</button><button id="md-abono" class="btn btn-soft">+ Abono</button><button id="md-cerrar" class="btn btn-primary">Cerrar</button>`
+      `<button id="md-del" class="btn btn-danger" style="margin-right:auto;">🗑️ Eliminar maestro</button><button id="md-edit" class="btn btn-soft">✏️ Editar trato</button><button id="md-extra" class="btn btn-soft">+ Trato extra</button><button id="md-abono" class="btn btn-soft">+ Abono</button><button id="md-cerrar" class="btn btn-primary">Cerrar</button>`
     );
     $('md-cerrar').addEventListener('click', closeModal);
     $('md-abono').addEventListener('click', () => openAbonoModal(m.id));
     $('md-edit').addEventListener('click', () => openMaestroModal(m));
+    $('md-extra').addEventListener('click', () => {
+      if (!state.tratosExtraOk) return showToast('Falta activar tratos extra en Supabase');
+      openTratoExtraModal(m.id);
+    });
+    $('modal-body').querySelectorAll('[data-edit-extra]').forEach(btn => btn.addEventListener('click', () => {
+      const t = extras.find(x => String(x.id) === String(btn.dataset.editExtra)); if (t) openTratoExtraModal(m.id, t);
+    }));
+    $('modal-body').querySelectorAll('[data-del-extra]').forEach(btn => btn.addEventListener('click', async () => {
+      if (!confirm('¿Eliminar este trato extra?')) return;
+      const { error } = await sb.from('tratos_extra_maestros').delete().eq('id', btn.dataset.delExtra);
+      if (error) return showToast('Error: ' + error.message);
+      showToast('Trato extra eliminado'); await loadAllData(); openMaestroDetalle(m.id);
+    }));
     $('modal-body').querySelectorAll('[data-edit-abono]').forEach(btn => btn.addEventListener('click', () => {
       const a = abonos.find(x => String(x.id) === String(btn.dataset.editAbono)); if (a) openAbonoModal(m.id, a);
     }));
@@ -1043,7 +1084,7 @@
       showToast('Abono eliminado'); await loadAllData(); openMaestroDetalle(m.id);
     }));
     $('md-del').addEventListener('click', async () => {
-      if (!confirm('¿Eliminar este maestro y sus abonos?')) return;
+      if (!confirm('¿Eliminar este maestro, sus abonos y sus tratos extra?')) return;
       const { error } = await sb.from('maestros').delete().eq('id', m.id);
       if (error) return showToast('Error: ' + error.message);
       closeModal(); showToast('Maestro eliminado'); await loadAllData();
@@ -1697,6 +1738,38 @@
     });
   }
 
+  // MODAL TRATO EXTRA MAESTRO (trabajo fuera del trato principal)
+  function openTratoExtraModal(maestroId, rec = null) {
+    openModal(
+      rec ? 'Editar Trato Extra' : 'Nuevo Trato Extra',
+      `
+        <div class="grid-2">
+          <div><label>Fecha</label><input id="te-fecha" type="date" value="${rec?.fecha || todayISO()}" /></div>
+          <div><label>Monto ($)</label><input id="te-monto" inputmode="numeric" placeholder="0" value="${rec ? fmtInputCL(rec.monto) : ''}" /></div>
+        </div>
+        <div><label>Descripción del trabajo</label><input id="te-desc" placeholder="Ej: Cerámica baño de visitas" value="${esc(rec?.descripcion || '')}" /></div>
+      `,
+      `<button id="m-cancel" class="btn btn-soft">Cancelar</button><button id="m-save" class="btn btn-primary">Guardar Trato Extra</button>`
+    );
+    bindMoneyInput($('te-monto'));
+    $('m-cancel').addEventListener('click', () => openMaestroDetalle(maestroId));
+    $('m-save').addEventListener('click', async () => {
+      const monto = parseCL($('te-monto').value);
+      const descripcion = $('te-desc').value.trim();
+      if (!descripcion || !monto) return showToast('Ingresa descripción y monto');
+      const datos = { fecha: $('te-fecha').value || todayISO(), descripcion, monto };
+      const { error } = rec
+        ? await sb.from('tratos_extra_maestros').update(datos).eq('id', rec.id)
+        : await sb.from('tratos_extra_maestros').insert({ maestro_id: maestroId, obra_id: state.currentObraId, ...datos });
+      if (error) {
+        if (/tratos_extra_maestros|schema cache|does not exist/i.test(error.message || '')) return showToast('Falta activar tratos extra en Supabase');
+        return showToast('Error: ' + error.message);
+      }
+      closeModal(); showToast(rec ? 'Trato extra actualizado' : 'Trato extra agregado'); await loadAllData();
+      openMaestroDetalle(maestroId);
+    });
+  }
+
   // MODAL ABONO MAESTRO
   function openAbonoModal(maestroId, rec = null) {
     openModal(
@@ -1951,7 +2024,10 @@
     c.bols.forEach(b => rows.push(['Boleta', b.fecha, b.descripcion, b.monto, 0, b.monto, 'Pagada']));
     c.maes.forEach(m => {
       const pag = c.abos.filter(a => a.maestro_id === m.id).reduce((s, a) => s + Number(a.monto || 0), 0);
-      rows.push(['Maestro Trato', '', `${m.nombre} (${m.especialidad})`, m.monto_trato, 0, m.monto_trato, `Pagado ${pag}`]);
+      const tm = tratoMae(m);
+      const det = tm.extras.length ? ` · Principal ${tm.principal} + extras ${tm.sumExtras}` : '';
+      rows.push(['Maestro Trato', '', `${m.nombre} (${m.especialidad || ''})${det}`, tm.total, 0, tm.total, `Pagado ${pag}`]);
+      tm.extras.forEach(t => rows.push(['  Trato extra (incluido arriba)', t.fecha, `${m.nombre} - ${t.descripcion || ''}`, t.monto, 0, t.monto, 'Incluido en trato total']));
     });
     c.subs.forEach(s => rows.push(['Subcontrato', s.fecha, `${s.contratista} - ${s.descripcion}`, s.monto_neto, s.iva, s.monto_total, s.estado]));
     c.pvs.forEach(p => rows.push(['Post Venta', p.fecha, p.descripcion, p.monto, 0, p.monto, 'Post Venta']));
