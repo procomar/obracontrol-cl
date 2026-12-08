@@ -166,6 +166,12 @@
     .kpi-grid-4 { grid-template-columns: repeat(4, 1fr); }
     @media (max-width: 760px) { .kpi-grid-4 { grid-template-columns: 1fr 1fr; } }
     .kpi-total { border-left: 5px solid var(--celeste-dark); }
+    .kpi-wide { grid-column: 1 / -1; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; padding-top:8px !important; padding-bottom:8px !important; }
+    .kpi-wide .k-val { margin-top:0; font-size:1.3rem; }
+    .kpi-wide .k-sub { margin-top:0; }
+    #obra-menu.menu-grid { grid-template-columns: 1fr 1fr; gap:10px; }
+    #obra-menu .menu-btn { padding:12px 10px; }
+    #obra-menu .menu-btn .mi { font-size:1.5rem; }
 
     /* TARJETA DE TRATO (MAESTROS Y SUBCONTRATOS) */
     .trato-card { border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-bottom: 10px; background: #FCFDFE; cursor: pointer; }
@@ -829,17 +835,17 @@
         <div class="k-sub" style="color:${pz.color};">${pz.txt} · Término ${fmtFechaCL(pz.fin)}</div>
         <div style="background:var(--border); border-radius:99px; height:6px; overflow:hidden; margin-top:6px;"><div style="width:${pz.pct}%; height:100%; background:${pz.color};"></div></div>
       </div>` : `<div class="kpi"><div class="k-label">Plazo</div><div class="k-sub" style="color:var(--muted);">Sin plazo. Agrégalo en ✏️ editar obra.</div></div>`;
-    $('obra-kpis').innerHTML = plazoKPI + `
+    $('obra-kpis').innerHTML = `
+      <div class="kpi kpi-wide ${sem.cls}">
+        <div class="k-label">Utilidad de la Obra</div>
+        <div class="k-val">${fmtCL(c.utilidadFinal)}</div>
+        <div class="k-sub">${c.margen.toFixed(1)}% · ${sem.txt}</div>
+      </div>` + plazoKPI + `
       <div class="kpi"><div class="k-label">Contratado Neto</div><div class="k-val">${fmtCL(c.contratadoNeto)}</div><div class="k-sub">Total c/IVA: ${fmtCL(c.contratadoNeto + c.ivaDebito)}</div></div>
       <div class="kpi"><div class="k-label">Gastos Totales</div><div class="k-val">${fmtCL(c.gastosTotales)}</div></div>
       <div class="kpi"><div class="k-label">IVA en Recuperación</div><div class="k-val">${fmtCL(c.ivaRecuperacion)}</div></div>
       <div class="kpi"><div class="k-label">Balance IVA</div><div class="k-val">${fmtCL(c.balanceIva)}</div><div class="k-sub">${c.balanceIva >= 0 ? 'IVA a pagar' : 'Remanente a favor'}</div></div>
       <div class="kpi"><div class="k-label">Saldo por Pagar</div><div class="k-val">${fmtCL(c.saldoPorPagar)}</div></div>
-      <div class="kpi ${sem.cls}">
-        <div class="k-label">Utilidad de la Obra</div>
-        <div class="k-val">${fmtCL(c.utilidadFinal)}</div>
-        <div class="k-sub">${c.margen.toFixed(1)}% · ${sem.txt}</div>
-      </div>
     `;
 
     $('obra-kpis-mo').innerHTML = `
