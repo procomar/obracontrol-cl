@@ -2,7 +2,7 @@
 // Requiere la variable de entorno GEMINI_API_KEY en Vercel.
 const SUPABASE_URL = 'https://qezgltwpgsghoixxepks.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_XdVgRqBqvn-KUdgsrV3ZSw_ICRyApZA';
-const MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+const MODELS = [process.env.GEMINI_MODEL, 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-flash-lite-latest', 'gemini-flash-latest'].filter(Boolean);
 
 module.exports = async (req, res) => {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método no permitido' });
@@ -60,16 +60,24 @@ Si un dato no aparece, usa "" o 0.`;
       required: ['proveedor', 'folio', 'fecha', 'tipo', 'monto_neto', 'iva', 'monto_total']
     };
 
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: mimeType, data } }] }],
-        generationConfig: { responseMimeType: 'application/json', responseSchema: schema, temperature: 0 }
-      })
+    const reqBody = JSON.stringify({
+      contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: mimeType, data } }] }],
+      generationConfig: { responseMimeType: 'application/json', responseSchema: schema, temperature: 0 }
     });
-    const j = await r.json();
-    if (!r.ok) return res.status(502).json({ error: j?.error?.message || 'Error de la IA' });
+    let j = null, lastErr = 'Error de la IA';
+    for (const model of MODELS) {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+        body: reqBody
+      });
+      const jj = await r.json().catch(() => ({}));
+      if (r.ok) { j = jj; break; }
+      lastErr = jj?.error?.message || `Error de la IA (${r.status})`;
+      // Si el modelo no existe o no está disponible, probar el siguiente; otros errores se informan
+      if (!(r.status === 404 || /not (found|available|supported)|no longer available/i.test(lastErr))) break;
+    }
+    if (!j) return res.status(502).json({ error: lastErr });
     const text = j?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '{}';
     return res.status(200).json(JSON.parse(text));
   } catch (err) {
