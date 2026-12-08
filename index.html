@@ -193,6 +193,24 @@
     .det-grid { display:grid; grid-template-columns: 1fr 1fr; gap:8px 14px; font-size:.88rem; }
     .det-grid span { display:block; font-size:.72rem; color:var(--muted); font-weight:600; text-transform:uppercase; }
     .ia-box { background: var(--celeste-soft); border:1px dashed var(--celeste); border-radius:10px; padding:10px; font-size:.84rem; color:var(--celeste-dark); }
+    .menu-grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap:12px; margin-bottom:16px; }
+    .menu-btn { background: var(--card); border:1px solid var(--border); border-radius:14px; padding:18px 14px; box-shadow: var(--shadow);
+      cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:6px; text-align:center; transition: transform .12s, border-color .15s; }
+    .menu-btn:hover { border-color: var(--celeste); transform: translateY(-2px); }
+    .menu-btn .mi { font-size:2rem; }
+    .menu-btn .mt { font-weight:800; color: var(--celeste-dark); font-size:1rem; }
+    .menu-btn .ms { font-size:.78rem; color: var(--muted); }
+    .action-grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap:10px; margin-bottom:12px; }
+    .action-btn { background: var(--celeste-soft); border:1px solid var(--border); color: var(--celeste-dark); border-radius:12px; padding:14px 10px;
+      font-size:1.5rem; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:6px; }
+    .action-btn span { font-size:.9rem; font-weight:700; text-align:center; }
+    .action-btn small { font-weight:500; color: var(--muted); }
+    .action-btn:hover { border-color: var(--celeste); }
+    .btn-detalle { width:100%; padding:13px; font-size:.95rem; }
+    .resumen-tab { font-size:.85rem; color: var(--muted); text-align:center; margin-top:8px; }
+    .click-row { cursor:pointer; }
+    .click-row:hover { border-color: var(--celeste); }
+    .mae-name { color: var(--celeste-dark); text-decoration: underline; cursor:pointer; }
     .pv-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
   </style>
 </head>
@@ -269,53 +287,83 @@
 
     <div class="kpi-grid" id="obra-kpis"></div>
 
+    <!-- MENÚ DE LA OBRA -->
+    <div id="obra-menu" class="menu-grid">
+      <button class="menu-btn" data-tab="facturas"><span class="mi">📄</span><span class="mt">Facturas</span><span class="ms" id="ms-facturas"></span></button>
+      <button class="menu-btn" data-tab="boletas"><span class="mi">🧾</span><span class="mt">Boletas</span><span class="ms" id="ms-boletas"></span></button>
+      <button class="menu-btn" data-tab="maestros"><span class="mi">👷</span><span class="mt">Maestros y Tratos</span><span class="ms" id="ms-maestros"></span></button>
+      <button class="menu-btn" data-tab="subcontratos"><span class="mi">🏗️</span><span class="mt">Subcontratos</span><span class="ms" id="ms-subcontratos"></span></button>
+      <button class="menu-btn" data-tab="postventa"><span class="mi">🛠️</span><span class="mt">Post Venta</span><span class="ms" id="ms-postventa"></span></button>
+    </div>
+
     <!-- a) FACTURAS -->
-    <section class="section">
+    <section class="section obra-tab hidden" id="tab-facturas">
       <div class="sec-head">
         <h3>📄 Facturas</h3>
-        <div style="display:flex; gap:6px; flex-wrap:wrap;">
-          <button id="btn-fac-ia" class="btn btn-light btn-sm">🤖 Leer con IA</button>
-          <button id="btn-fac-lista" class="btn btn-light btn-sm">📋 Ver listado</button>
-          <button id="btn-fac-qr" class="btn btn-light btn-sm">📷 Escanear QR / Timbre</button>
-          <button id="btn-fac-foto" class="btn btn-light btn-sm">🖼️ Con Foto</button>
-          <button id="btn-fac-add" class="btn btn-light btn-sm">+ Manual</button>
-        </div>
+        <button class="btn btn-light btn-sm btn-menu">← Menú obra</button>
       </div>
-      <div class="sec-body" id="list-facturas"></div>
+      <div class="sec-body">
+        <label>Ingresar factura</label>
+        <div class="action-grid">
+          <button id="btn-fac-ia" class="action-btn">🤖<span>Leer con IA<br><small>foto o PDF</small></span></button>
+          <button id="btn-fac-foto" class="action-btn">📸<span>Con foto</span></button>
+          <button id="btn-fac-qr" class="action-btn">📷<span>Escanear QR / Timbre</span></button>
+          <button id="btn-fac-add" class="action-btn">✍️<span>Manual</span></button>
+        </div>
+        <button id="btn-fac-lista" class="btn btn-primary btn-detalle">📋 Detalle de facturas ingresadas</button>
+        <div id="list-facturas" class="resumen-tab"></div>
+      </div>
     </section>
 
     <!-- b) BOLETAS -->
-    <section class="section">
+    <section class="section obra-tab hidden" id="tab-boletas">
       <div class="sec-head">
         <h3>🧾 Boletas (sin IVA recuperable)</h3>
-        <button id="btn-bol-add" class="btn btn-light btn-sm">+ Agregar Boleta</button>
+        <button class="btn btn-light btn-sm btn-menu">← Menú obra</button>
       </div>
-      <div class="sec-body" id="list-boletas"></div>
+      <div class="sec-body">
+        <label>Ingresar boleta</label>
+        <div class="action-grid">
+          <button id="btn-bol-add" class="action-btn">➕<span>Agregar boleta<br><small>con foto opcional</small></span></button>
+        </div>
+        <button id="btn-bol-det" class="btn btn-primary btn-detalle">📋 Detalle de boletas ingresadas</button>
+        <div id="bol-resumen" class="resumen-tab"></div>
+        <div id="list-boletas" class="hidden" style="margin-top:12px;"></div>
+      </div>
     </section>
 
     <!-- c) MAESTROS -->
-    <section class="section">
+    <section class="section obra-tab hidden" id="tab-maestros">
       <div class="sec-head">
         <h3>👷 Maestros y Tratos</h3>
-        <button id="btn-mae-add" class="btn btn-light btn-sm">+ Agregar Maestro</button>
+        <div style="display:flex; gap:6px;">
+          <button id="btn-mae-add" class="btn btn-light btn-sm">+ Agregar Maestro</button>
+          <button class="btn btn-light btn-sm btn-menu">← Menú obra</button>
+        </div>
       </div>
       <div class="sec-body" id="list-maestros"></div>
     </section>
 
     <!-- d) SUBCONTRATOS -->
-    <section class="section">
+    <section class="section obra-tab hidden" id="tab-subcontratos">
       <div class="sec-head">
         <h3>🏗️ Subcontratos</h3>
-        <button id="btn-sub-add" class="btn btn-light btn-sm">+ Agregar Subcontrato</button>
+        <div style="display:flex; gap:6px;">
+          <button id="btn-sub-add" class="btn btn-light btn-sm">+ Agregar Subcontrato</button>
+          <button class="btn btn-light btn-sm btn-menu">← Menú obra</button>
+        </div>
       </div>
       <div class="sec-body" id="list-subcontratos"></div>
     </section>
 
     <!-- e) POST VENTA -->
-    <section class="section">
+    <section class="section obra-tab hidden" id="tab-postventa">
       <div class="sec-head">
         <h3>🛠️ Post Venta / Garantías</h3>
-        <button id="btn-pv-add" class="btn btn-light btn-sm">+ Agregar Gasto</button>
+        <div style="display:flex; gap:6px;">
+          <button id="btn-pv-add" class="btn btn-light btn-sm">+ Agregar Gasto</button>
+          <button class="btn btn-light btn-sm btn-menu">← Menú obra</button>
+        </div>
       </div>
       <div class="sec-body">
         <div class="pv-compare" id="pv-compare"></div>
@@ -385,6 +433,7 @@
     scannerStream: null,
     scannerStop: null,
     lfVolverA: 'home',
+    obraTab: null,
     lfObra: 'todas'
   };
 
@@ -673,6 +722,7 @@
     list.querySelectorAll('.obra-card[data-obra-id]').forEach(card => {
       card.addEventListener('click', () => {
         state.currentObraId = card.dataset.obraId;
+        state.obraTab = null;
         renderObraDetail();
       });
     });
@@ -706,29 +756,33 @@
       </div>
     `;
 
-    // FACTURAS
-    $('list-facturas').innerHTML = c.facs.length ? c.facs.map(f => `
-      <div class="item-row fac-row" data-fac="${f.id}">
-        ${thumbHTML(f.foto_url)}
-        <div class="item-main">
-          <div class="item-title">${esc(f.proveedor)} ${f.folio ? `<span style="color:var(--muted); font-weight:500;">(Folio ${esc(f.folio)})</span>` : ''}</div>
-          <div class="item-sub">${f.fecha} · ${f.tipo === 'afecta' ? 'Afecta (IVA ' + fmtCL(f.iva) + ')' : 'Exenta (Sin IVA)'}</div>
-        </div>
-        <div class="item-right">
-          <div class="item-amt">${fmtCL(f.monto_neto)} <span style="font-size:.75rem; font-weight:500; color:var(--muted);">neto</span></div>
-          <div style="font-size:.76rem; color:var(--muted);">Total: ${fmtCL(f.monto_total)}</div>
-          <button class="btn btn-danger btn-sm" data-del="facturas" data-id="${f.id}">Eliminar</button>
-        </div>
-      </div>
-    `).join('') : `<div class="empty">Sin facturas registradas.</div>`;
+    // MENÚ / PESTAÑA ACTIVA
+    const tab = state.obraTab;
+    $('obra-menu').classList.toggle('hidden', !!tab);
+    document.querySelectorAll('.obra-tab').forEach(sec => sec.classList.toggle('hidden', sec.id !== 'tab-' + tab));
+    $('btn-volver').textContent = tab ? '← Menú obra' : '← Volver';
+    const totFac = c.facs.reduce((a, f) => a + Number(f.monto_total || 0), 0);
+    const totBol = c.bols.reduce((a, b) => a + Number(b.monto || 0), 0);
+    const totSub = c.subs.reduce((a, s) => a + Number(s.monto_total || 0), 0);
+    $('ms-facturas').textContent = `${c.facs.length} · ${fmtCL(totFac)}`;
+    $('ms-boletas').textContent = `${c.bols.length} · ${fmtCL(totBol)}`;
+    $('ms-maestros').textContent = `${c.maes.length} maestros`;
+    $('ms-subcontratos').textContent = `${c.subs.length} · ${fmtCL(totSub)}`;
+    $('ms-postventa').textContent = `${c.pvs.length} · ${fmtCL(c.gastoPV)}`;
+
+    // FACTURAS (resumen; el detalle está en el listado)
+    $('list-facturas').textContent = c.facs.length
+      ? `${c.facs.length} facturas ingresadas · Total ${fmtCL(totFac)} · IVA ${fmtCL(c.facs.reduce((a, f) => a + Number(f.iva || 0), 0))}`
+      : 'Aún no hay facturas en esta obra.';
 
     // BOLETAS
+    $('bol-resumen').textContent = c.bols.length ? `${c.bols.length} boletas ingresadas · Total ${fmtCL(totBol)}` : 'Aún no hay boletas en esta obra.';
     $('list-boletas').innerHTML = c.bols.length ? c.bols.map(b => `
-      <div class="item-row">
+      <div class="item-row click-row" data-gasto="boletas" data-id="${b.id}">
         ${b.foto_url ? `<img src="${b.foto_url}" class="thumb" data-full="${b.foto_url}" alt="Boleta" />` : ''}
         <div class="item-main">
           <div class="item-title">${esc(b.descripcion)}</div>
-          <div class="item-sub">${b.fecha} · Gasto directo sin IVA</div>
+          <div class="item-sub">${b.fecha} · 📍 ${esc(obra.localidad)}</div>
         </div>
         <div class="item-right">
           <div class="item-amt">${fmtCL(b.monto)}</div>
@@ -737,51 +791,35 @@
       </div>
     `).join('') : `<div class="empty">Sin boletas registradas.</div>`;
 
-    // MAESTROS
+    // MAESTROS (listado; al tocar el nombre se abre el detalle)
     $('list-maestros').innerHTML = c.maes.length ? c.maes.map(m => {
-      const abonos = c.abos.filter(a => a.maestro_id === m.id);
-      const pagado = abonos.reduce((s, a) => s + Number(a.monto || 0), 0);
+      const pagado = c.abos.filter(a => a.maestro_id === m.id).reduce((s, a) => s + Number(a.monto || 0), 0);
       const saldo = Math.max(0, Number(m.monto_trato || 0) - pagado);
       return `
-        <div class="maestro-box">
-          <div style="display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; align-items:center;">
-            <div>
-              <div class="item-title">${esc(m.nombre)} ${m.especialidad ? `· <span style="color:var(--muted); font-weight:500;">${esc(m.especialidad)}</span>` : ''}</div>
-              <div class="item-sub">Trato: <strong>${fmtCL(m.monto_trato)}</strong> · Pagado: <strong>${fmtCL(pagado)}</strong> · Saldo: <strong style="color:${saldo > 0 ? 'var(--red-txt)' : 'var(--green-txt)'};">${fmtCL(saldo)}</strong></div>
-            </div>
-            <div style="display:flex; gap:6px;">
-              <button class="btn btn-soft btn-sm" data-abono="${m.id}">+ Abono</button>
-              <button class="btn btn-danger btn-sm" data-del="maestros" data-id="${m.id}">Eliminar</button>
-            </div>
+        <div class="item-row click-row" data-maestro="${m.id}">
+          <div class="item-main">
+            <div class="item-title">👷 <span class="mae-name">${esc(m.nombre)}</span> ${m.especialidad ? `<span style="color:var(--muted); font-weight:500;">· ${esc(m.especialidad)}</span>` : ''}</div>
+            <div class="item-sub">Trato ${fmtCL(m.monto_trato)} · Pagado ${fmtCL(pagado)}</div>
           </div>
-          ${abonos.length ? `<div class="abono-list">${abonos.map(a => `
-            <div class="abono-row">
-              <span>${a.fecha} · ${esc(a.medio_pago)} ${a.nota ? `(${esc(a.nota)})` : ''}</span>
-              <span><strong>${fmtCL(a.monto)}</strong> <button class="btn btn-danger btn-sm" style="padding:2px 6px; margin-left:6px;" data-del="abonos_maestros" data-id="${a.id}">✕</button></span>
-            </div>
-          `).join('')}</div>` : ''}
-        </div>
-      `;
-    }).join('') : `<div class="empty">Sin maestros registrados.</div>`;
+          <div class="item-right">
+            <div class="item-amt" style="color:${saldo > 0 ? 'var(--red-txt)' : 'var(--green-txt)'}">${saldo > 0 ? 'Saldo ' + fmtCL(saldo) : 'Al día'}</div>
+          </div>
+        </div>`;
+    }).join('') : `<div class="empty">Sin maestros registrados. Presiona "+ Agregar Maestro".</div>`;
 
-    // SUBCONTRATOS
+    // SUBCONTRATOS (listado; al tocar se abre el detalle)
     $('list-subcontratos').innerHTML = c.subs.length ? c.subs.map(s => `
-      <div class="item-row">
+      <div class="item-row click-row" data-sub="${s.id}">
         <div class="item-main">
-          <div class="item-title">${esc(s.contratista)}</div>
-          <div class="item-sub">${s.fecha} · ${esc(s.descripcion || 'Subcontrato')} · ${s.con_factura ? 'Con Factura (IVA ' + fmtCL(s.iva) + ')' : 'Sin Factura'}</div>
+          <div class="item-title">🏗️ <span class="mae-name">${esc(s.contratista)}</span></div>
+          <div class="item-sub">${s.fecha} · ${esc(s.descripcion || 'Subcontrato')}</div>
         </div>
         <div class="item-right">
-          <div class="item-amt">${fmtCL(s.monto_neto)} <span style="font-size:.75rem; color:var(--muted);">neto</span></div>
-          <div style="display:flex; gap:6px; align-items:center;">
-            <button class="btn btn-sm ${s.estado === 'pagado' ? 'sem-green' : 'sem-yellow'}" data-toggle-sub="${s.id}" data-estado="${s.estado}">
-              ${s.estado === 'pagado' ? 'Pagado' : 'Pendiente'}
-            </button>
-            <button class="btn btn-danger btn-sm" data-del="subcontratos" data-id="${s.id}">Eliminar</button>
-          </div>
+          <div class="item-amt">${fmtCL(s.monto_total)}</div>
+          <span class="badge ${s.estado === 'pagado' ? 'sem-green' : 'sem-yellow'}">${s.estado === 'pagado' ? 'Pagado' : 'Pendiente'}</span>
         </div>
       </div>
-    `).join('') : `<div class="empty">Sin subcontratos registrados.</div>`;
+    `).join('') : `<div class="empty">Sin subcontratos registrados. Presiona "+ Agregar Subcontrato".</div>`;
 
     // POST VENTA
     const semPre = semaforoClass(c.utilidadAntesPV, c.contratadoNeto);
@@ -790,7 +828,7 @@
       <div class="kpi ${sem.cls}"><div class="k-label">Utilidad final (c/Post Venta)</div><div class="k-val">${fmtCL(c.utilidadFinal)}</div><div class="k-sub">Post Venta: ${fmtCL(c.gastoPV)}</div></div>
     `;
     $('list-postventa').innerHTML = c.pvs.length ? c.pvs.map(p => `
-      <div class="item-row">
+      <div class="item-row click-row" data-gasto="post_venta" data-id="${p.id}">
         ${p.foto_url ? `<img src="${p.foto_url}" class="thumb" data-full="${p.foto_url}" alt="Post venta" />` : ''}
         <div class="item-main">
           <div class="item-title">${esc(p.descripcion)}</div>
@@ -804,39 +842,138 @@
     `).join('') : `<div class="empty">Sin gastos de post venta.</div>`;
 
     // EVENTOS DINÁMICOS
-    $('view-obra').querySelectorAll('img[data-full]').forEach(img => {
-      img.addEventListener('click', () => {
+    const vo = $('view-obra');
+    vo.querySelectorAll('img[data-full]').forEach(img => {
+      img.addEventListener('click', (e) => {
+        e.stopPropagation();
         $('img-full').src = img.dataset.full;
         $('img-modal').classList.remove('hidden');
       });
     });
-
-    $('view-obra').querySelectorAll('[data-del]').forEach(btn => {
-      btn.addEventListener('click', async () => {
+    vo.querySelectorAll('.item-row [data-del]').forEach(btn => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
         if (!confirm('¿Eliminar este registro?')) return;
         const { error } = await sb.from(btn.dataset.del).delete().eq('id', btn.dataset.id);
         if (error) showToast('Error: ' + error.message);
         else { showToast('Eliminado'); await loadAllData(); }
       });
     });
+    vo.querySelectorAll('[data-gasto]').forEach(row => row.addEventListener('click', () => openGastoDetalle(row.dataset.gasto, row.dataset.id)));
+    vo.querySelectorAll('[data-maestro]').forEach(row => row.addEventListener('click', () => openMaestroDetalle(row.dataset.maestro)));
+    vo.querySelectorAll('[data-sub]').forEach(row => row.addEventListener('click', () => openSubDetalle(row.dataset.sub)));
+  }
 
-    $('view-obra').querySelectorAll('.fac-row[data-fac]').forEach(row => {
-      row.addEventListener('click', (e) => {
-        if (e.target.closest('button, img, a')) return;
-        openFacturaDetalle(row.dataset.fac);
-      });
+  // DETALLE BOLETA / POST VENTA
+  function openGastoDetalle(table, id) {
+    const g = state.allMovs[table].find(x => String(x.id) === String(id));
+    if (!g) return;
+    const obra = state.obras.find(o => o.id === g.obra_id) || {};
+    openModal(
+      table === 'boletas' ? 'Detalle de Boleta' : 'Detalle Post Venta',
+      `
+        ${g.foto_url ? `<img src="${g.foto_url}" class="foto-preview" style="max-height:300px; cursor:pointer;" id="gd-foto" />` : '<div class="empty">Sin foto adjunta.</div>'}
+        <div class="det-grid">
+          <div><span>Descripción</span>${esc(g.descripcion)}</div>
+          <div><span>Fecha</span>${g.fecha || '—'}</div>
+          <div><span>Obra</span>${esc(obra.nombre || '—')}</div>
+          <div><span>Lugar</span>${esc(obra.localidad || '—')}</div>
+          <div><span>Monto</span><strong>${fmtCL(g.monto)}</strong></div>
+        </div>
+      `,
+      `<button id="gd-del" class="btn btn-danger" style="margin-right:auto;">🗑️ Eliminar</button><button id="gd-cerrar" class="btn btn-primary">Cerrar</button>`
+    );
+    if ($('gd-foto')) $('gd-foto').addEventListener('click', () => { $('img-full').src = g.foto_url; $('img-modal').classList.remove('hidden'); });
+    $('gd-cerrar').addEventListener('click', closeModal);
+    $('gd-del').addEventListener('click', async () => {
+      if (!confirm('¿Eliminar este registro?')) return;
+      const { error } = await sb.from(table).delete().eq('id', g.id);
+      if (error) return showToast('Error: ' + error.message);
+      closeModal(); showToast('Eliminado'); await loadAllData();
     });
-    $('view-obra').querySelectorAll('[data-abono]').forEach(btn => {
-      btn.addEventListener('click', () => openAbonoModal(btn.dataset.abono));
-    });
+  }
 
-    $('view-obra').querySelectorAll('[data-toggle-sub]').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        const nuevo = btn.dataset.estado === 'pagado' ? 'pendiente' : 'pagado';
-        const { error } = await sb.from('subcontratos').update({ estado: nuevo }).eq('id', btn.dataset.toggleSub);
-        if (error) showToast('Error: ' + error.message);
-        else await loadAllData();
-      });
+  // DETALLE MAESTRO
+  function openMaestroDetalle(id) {
+    const m = state.allMovs.maestros.find(x => String(x.id) === String(id));
+    if (!m) return;
+    const abonos = state.allMovs.abonos.filter(a => a.maestro_id === m.id);
+    const pagado = abonos.reduce((s, a) => s + Number(a.monto || 0), 0);
+    const saldo = Math.max(0, Number(m.monto_trato || 0) - pagado);
+    const pct = Number(m.monto_trato) > 0 ? Math.min(100, Math.round(pagado / Number(m.monto_trato) * 100)) : 0;
+    openModal(
+      '👷 ' + m.nombre,
+      `
+        <div class="det-grid">
+          <div><span>Especialidad</span>${esc(m.especialidad || '—')}</div>
+          <div><span>Monto del trato</span><strong>${fmtCL(m.monto_trato)}</strong></div>
+          <div><span>Pagado</span>${fmtCL(pagado)} (${pct}%)</div>
+          <div><span>Saldo</span><strong style="color:${saldo > 0 ? 'var(--red-txt)' : 'var(--green-txt)'}">${fmtCL(saldo)}</strong></div>
+        </div>
+        <div style="background:var(--border); border-radius:99px; height:8px; overflow:hidden;"><div style="width:${pct}%; height:100%; background:var(--celeste-dark);"></div></div>
+        <div>
+          <label>Abonos (${abonos.length})</label>
+          ${abonos.length ? abonos.map(a => `
+            <div class="abono-row">
+              <span>${a.fecha} · ${esc(a.medio_pago)} ${a.nota ? `(${esc(a.nota)})` : ''}</span>
+              <span><strong>${fmtCL(a.monto)}</strong> <button class="btn btn-danger btn-sm" style="padding:2px 6px; margin-left:6px;" data-del-abono="${a.id}">✕</button></span>
+            </div>`).join('') : '<div class="empty">Sin abonos todavía.</div>'}
+        </div>
+      `,
+      `<button id="md-del" class="btn btn-danger" style="margin-right:auto;">🗑️ Eliminar maestro</button><button id="md-abono" class="btn btn-soft">+ Abono</button><button id="md-cerrar" class="btn btn-primary">Cerrar</button>`
+    );
+    $('md-cerrar').addEventListener('click', closeModal);
+    $('md-abono').addEventListener('click', () => openAbonoModal(m.id));
+    $('modal-body').querySelectorAll('[data-del-abono]').forEach(btn => btn.addEventListener('click', async () => {
+      if (!confirm('¿Eliminar este abono?')) return;
+      const { error } = await sb.from('abonos_maestros').delete().eq('id', btn.dataset.delAbono);
+      if (error) return showToast('Error: ' + error.message);
+      showToast('Abono eliminado'); await loadAllData(); openMaestroDetalle(m.id);
+    }));
+    $('md-del').addEventListener('click', async () => {
+      if (!confirm('¿Eliminar este maestro y sus abonos?')) return;
+      const { error } = await sb.from('maestros').delete().eq('id', m.id);
+      if (error) return showToast('Error: ' + error.message);
+      closeModal(); showToast('Maestro eliminado'); await loadAllData();
+    });
+  }
+
+  // DETALLE SUBCONTRATO
+  function openSubDetalle(id) {
+    const s = state.allMovs.subcontratos.find(x => String(x.id) === String(id));
+    if (!s) return;
+    const obra = state.obras.find(o => o.id === s.obra_id) || {};
+    openModal(
+      '🏗️ ' + s.contratista,
+      `
+        <div class="det-grid">
+          <div><span>Contratista</span>${esc(s.contratista)}</div>
+          <div><span>Fecha</span>${s.fecha || '—'}</div>
+          <div><span>Descripción</span>${esc(s.descripcion || '—')}</div>
+          <div><span>Obra / Lugar</span>${esc(obra.nombre || '—')} · ${esc(obra.localidad || '')}</div>
+          <div><span>Documento</span>${s.con_factura ? 'Con factura' : 'Sin factura'}</div>
+          <div><span>Estado</span>${s.estado === 'pagado' ? '✅ Pagado' : '⏳ Pendiente'}</div>
+          <div><span>Neto</span>${fmtCL(s.monto_neto)}</div>
+          <div><span>IVA</span>${fmtCL(s.iva)}</div>
+          <div><span>Total</span><strong>${fmtCL(s.monto_total)}</strong></div>
+        </div>
+      `,
+      `<button id="sd-del" class="btn btn-danger" style="margin-right:auto;">🗑️ Eliminar</button>
+       <button id="sd-estado" class="btn btn-soft">${s.estado === 'pagado' ? 'Marcar pendiente' : 'Marcar pagado'}</button>
+       <button id="sd-cerrar" class="btn btn-primary">Cerrar</button>`
+    );
+    $('sd-cerrar').addEventListener('click', closeModal);
+    $('sd-estado').addEventListener('click', async () => {
+      const nuevo = s.estado === 'pagado' ? 'pendiente' : 'pagado';
+      const { error } = await sb.from('subcontratos').update({ estado: nuevo }).eq('id', s.id);
+      if (error) return showToast('Error: ' + error.message);
+      await loadAllData(); openSubDetalle(s.id);
+    });
+    $('sd-del').addEventListener('click', async () => {
+      if (!confirm('¿Eliminar este subcontrato?')) return;
+      const { error } = await sb.from('subcontratos').delete().eq('id', s.id);
+      if (error) return showToast('Error: ' + error.message);
+      closeModal(); showToast('Eliminado'); await loadAllData();
     });
   }
 
@@ -1311,6 +1448,7 @@
     sel.value = state.obras.some(o => o.id === state.lfObra) ? state.lfObra : 'todas';
     const q = $('lf-buscar').value.trim().toLowerCase();
     const nombreObra = (id) => (state.obras.find(o => o.id === id) || {}).nombre || 'Sin obra';
+    const lugarObra = (id) => (state.obras.find(o => o.id === id) || {}).localidad || '—';
     const facs = state.allMovs.facturas.filter(f =>
       (sel.value === 'todas' || f.obra_id === sel.value) &&
       (!q || [f.proveedor, f.folio, f.rut_proveedor].some(v => String(v || '').toLowerCase().includes(q)))
@@ -1324,7 +1462,7 @@
         ${thumbHTML(f.foto_url)}
         <div class="item-main">
           <div class="item-title">${esc(f.proveedor)} ${f.folio ? `<span style="color:var(--muted); font-weight:500;">(Folio ${esc(f.folio)})</span>` : ''}</div>
-          <div class="item-sub">${f.fecha} · ${esc(nombreObra(f.obra_id))} · ${f.tipo === 'afecta' ? 'Afecta' : 'Exenta'}</div>
+          <div class="item-sub">${f.fecha} · ${esc(nombreObra(f.obra_id))} · 📍 ${esc(lugarObra(f.obra_id))} · ${f.tipo === 'afecta' ? 'Afecta' : 'Exenta'}</div>
         </div>
         <div class="item-right">
           <div class="item-amt">${fmtCL(f.monto_total)}</div>
@@ -1371,6 +1509,7 @@
           <div><span>Folio</span>${esc(f.folio || '—')}</div>
           <div><span>Fecha</span>${f.fecha || '—'}</div>
           <div><span>Obra</span>${esc(obra ? obra.nombre : 'Sin obra')}</div>
+          <div><span>Lugar</span>${esc(obra ? obra.localidad : '—')}</div>
           <div><span>Tipo</span>${f.tipo === 'afecta' ? 'Afecta (con IVA)' : 'Exenta (sin IVA)'}</div>
           <div><span>Neto</span>${fmtCL(f.monto_neto)}</div>
           <div><span>IVA</span>${fmtCL(f.iva)}</div>
@@ -1456,7 +1595,20 @@
     $('select-year').addEventListener('change', (e) => { state.selectedYear = e.target.value; renderHome(); });
     $('select-filter').addEventListener('change', (e) => { state.filterEstado = e.target.value; renderHome(); });
     $('btn-nueva-obra').addEventListener('click', () => openObraModal(null));
-    $('btn-volver').addEventListener('click', () => { state.currentObraId = null; renderHome(); });
+    $('btn-volver').addEventListener('click', () => {
+      if (state.obraTab) { state.obraTab = null; renderObraDetail(); }
+      else { state.currentObraId = null; renderHome(); }
+    });
+    document.querySelectorAll('#obra-menu .menu-btn').forEach(b => b.addEventListener('click', () => {
+      state.obraTab = b.dataset.tab; renderObraDetail(); window.scrollTo(0, 0);
+    }));
+    document.querySelectorAll('.btn-menu').forEach(b => b.addEventListener('click', () => {
+      state.obraTab = null; renderObraDetail(); window.scrollTo(0, 0);
+    }));
+    $('btn-bol-det').addEventListener('click', () => {
+      const l = $('list-boletas'); l.classList.toggle('hidden');
+      $('btn-bol-det').textContent = l.classList.contains('hidden') ? '📋 Detalle de boletas ingresadas' : '✖ Ocultar detalle de boletas';
+    });
     $('btn-editar-obra').addEventListener('click', () => {
       const obra = state.obras.find(o => o.id === state.currentObraId);
       if (obra) openObraModal(obra);
