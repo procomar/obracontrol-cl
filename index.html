@@ -110,7 +110,8 @@
     }
     .obra-card:hover { border-color: var(--celeste); transform: translateY(-1px); }
     .obra-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 10px; }
-    .obra-title { font-size: 1.05rem; font-weight: 700; color: var(--celeste-dark); }
+    .obra-title { font-size: 1.05rem; font-weight: 700; color: #fff; background: var(--celeste-dark); padding: 7px 12px; border-radius: 8px; display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+    .obra-num { background: #fff; color: var(--celeste-dark); border-radius: 999px; min-width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; font-size: .85rem; font-weight: 800; flex-shrink: 0; }
     .obra-meta { font-size: .82rem; color: var(--muted); margin-top: 2px; }
     .badge { padding: 3px 9px; border-radius: 999px; font-size: .73rem; font-weight: 700; display: inline-block; }
     .badge-ej { background: var(--celeste-soft); color: var(--celeste-dark); }
@@ -719,14 +720,14 @@
       return;
     }
 
-    list.innerHTML = filtradas.map(o => {
+    list.innerHTML = filtradas.map((o, idx) => {
       const c = calcObra(o);
       const s = semaforoClass(c.utilidadFinal, c.contratadoNeto);
       return `
         <div class="obra-card" data-obra-id="${o.id}">
           <div class="obra-head">
-            <div>
-              <div class="obra-title">${esc(o.nombre)}</div>
+            <div style="flex:1; min-width:0;">
+              <div class="obra-title"><span class="obra-num">${idx + 1}</span><span>${esc(o.nombre)}</span></div>
               <div class="obra-meta">📍 ${esc(o.localidad)} · Inicio: ${o.fecha_inicio}</div>
               ${(() => { const p = plazoInfo(o); return p && o.estado !== 'finalizada' ? `<div class="obra-meta" style="font-weight:700; color:${p.color};">⏱️ ${p.quedan >= 0 ? `Quedan ${p.quedan} días` : `Vencido hace ${-p.quedan} días`} · Término ${fmtFechaCL(p.fin)}</div>` : ''; })()}
             </div>
