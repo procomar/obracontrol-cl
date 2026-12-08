@@ -161,6 +161,28 @@
     .abono-list { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); }
     .abono-row { display: flex; justify-content: space-between; align-items: center; font-size: .82rem; padding: 4px 0; gap: 8px; }
 
+    /* RESUMEN MANO DE OBRA Y MATERIALES */
+    .kpi-title { font-size: .8rem; font-weight: 800; color: var(--celeste-dark); text-transform: uppercase; letter-spacing: .4px; margin: -6px 0 8px; }
+    .kpi-grid-4 { grid-template-columns: repeat(4, 1fr); }
+    @media (max-width: 760px) { .kpi-grid-4 { grid-template-columns: 1fr 1fr; } }
+    .kpi-total { border-left: 5px solid var(--celeste-dark); }
+
+    /* TARJETA DE TRATO (MAESTROS Y SUBCONTRATOS) */
+    .trato-card { border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-bottom: 10px; background: #FCFDFE; cursor: pointer; }
+    .trato-card:hover { border-color: var(--celeste); }
+    .trato-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+    .trato-name { font-weight: 800; font-size: 1rem; }
+    .trato-esp { font-size: .8rem; color: var(--muted); margin-top: 2px; }
+    .trato-monto { text-align: right; flex-shrink: 0; }
+    .trato-monto small { display: block; font-size: .68rem; color: var(--muted); font-weight: 700; text-transform: uppercase; }
+    .trato-monto strong { font-size: 1.35rem; font-weight: 800; color: var(--ink); white-space: nowrap; }
+    .trato-bottom { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+    .trato-bottom div { background: #F3F8FC; border: 1px solid var(--border); border-radius: 8px; padding: 6px 9px; }
+    .trato-bottom span { display: block; font-size: .7rem; color: var(--muted); font-weight: 700; text-transform: uppercase; }
+    .trato-bottom strong { font-size: .98rem; white-space: nowrap; }
+    .trato-bar { background: var(--border); border-radius: 99px; height: 6px; overflow: hidden; margin-top: 8px; }
+    .trato-bar div { height: 100%; background: var(--celeste-dark); }
+
     /* MODAL */
     .modal-bg {
       position: fixed; inset: 0; background: rgba(15, 23, 42, .52); z-index: 60;
@@ -287,6 +309,8 @@
     </div>
 
     <div class="kpi-grid" id="obra-kpis"></div>
+    <div class="kpi-title">Mano de obra y materiales</div>
+    <div class="kpi-grid kpi-grid-4" id="obra-kpis-mo"></div>
 
     <!-- MENÚ DE LA OBRA -->
     <div id="obra-menu" class="menu-grid">
@@ -427,7 +451,8 @@
   const state = {
     user: null,
     obras: [],
-    allMovs: { facturas: [], boletas: [], maestros: [], abonos: [], subcontratos: [], post_venta: [] },
+    allMovs: { facturas: [], boletas: [], maestros: [], abonos: [], subcontratos: [], abonosSub: [], post_venta: [] },
+    abonosSubOk: true,
     selectedYear: String(new Date().getFullYear()),
     filterEstado: 'ejecucion',
     currentObraId: null,
@@ -496,6 +521,17 @@
     return { cls: 'sem-green', txt: 'Saludable (≥20%)' };
   }
 
+  // PAGOS DE UN SUBCONTRATO: abonos registrados; si está marcado "Pagado" se considera pagado completo
+  function pagoSub(s) {
+    const total = Number(s.monto_total || 0);
+    const abonos = (state.allMovs.abonosSub || []).filter(a => String(a.subcontrato_id) === String(s.id));
+    const sumAb = abonos.reduce((t, a) => t + Number(a.monto || 0), 0);
+    const pagado = s.estado === 'pagado' ? Math.max(total, sumAb) : sumAb;
+    const saldo = Math.max(0, total - pagado);
+    const pct = total > 0 ? Math.min(100, Math.round(pagado / total * 100)) : 0;
+    return { total, abonos, sumAb, pagado, saldo, pct };
+  }
+
   // CÁLCULO FINANCIERO DE UNA OBRA
   function calcObra(obra) {
     const id = obra.id;
@@ -523,7 +559,18 @@
 
     const gastoSub = subs.reduce((a, b) => a + Number(b.monto_neto || 0), 0);
     const ivaSub   = subs.reduce((a, b) => a + Number(b.iva || 0), 0);
-    const saldoSub = subs.filter(s => s.estado === 'pendiente').reduce((a, b) => a + Number(b.monto_total || 0), 0);
+    let saldoSub = 0, pagadoSub = 0;
+    subs.forEach(s => { const p = pagoSub(s); saldoSub += p.saldo; pagadoSub += p.pagado; });
+    let pagadoMae = 0;
+    maes.forEach(m => { pagadoMae += abos.filter(a => a.maestro_id === m.id).reduce((s, a) => s + Number(a.monto || 0), 0); });
+
+    // Mano de obra = tratos de maestros (comprometido) + subcontratos (neto), igual que en Gastos Totales
+    const manoObra = gastoMae + gastoSub;
+    const manoObraPagado = pagadoMae + pagadoSub;
+    const manoObraSaldo = saldoMae + saldoSub;
+    // Materiales: facturas (neto, IVA se recupera) + boletas
+    const totFacConIva = facs.reduce((a, b) => a + Number(b.monto_total || 0), 0);
+    const totalMateriales = gastoFac + gastoBol;
 
     const gastoPV  = pvs.reduce((a, b) => a + Number(b.monto || 0), 0);
 
@@ -539,6 +586,8 @@
     return {
       contratadoNeto, ivaDebito, gastosSinPV, gastosTotales, gastoPV,
       ivaRecuperacion, balanceIva, saldoPorPagar, utilidadAntesPV, utilidadFinal, margen,
+      gastoMae, gastoSub, manoObra, manoObraPagado, manoObraSaldo,
+      gastoFac, ivaFac, totFacConIva, gastoBol, totalMateriales,
       facs, bols, maes, abos, subs, pvs
     };
   }
@@ -644,21 +693,24 @@
 
   // CARGA DE DATOS DESDE SUPABASE
   async function loadAllData() {
-    const [o, f, b, m, a, s, p] = await Promise.all([
+    const [o, f, b, m, a, s, p, asb] = await Promise.all([
       sb.from('obras').select('*').order('fecha_inicio', { ascending: false }),
       sb.from('facturas').select('*').order('fecha', { ascending: false }),
       sb.from('boletas').select('*').order('fecha', { ascending: false }),
       sb.from('maestros').select('*').order('created_at', { ascending: true }),
       sb.from('abonos_maestros').select('*').order('fecha', { ascending: false }),
       sb.from('subcontratos').select('*').order('fecha', { ascending: false }),
-      sb.from('post_venta').select('*').order('fecha', { ascending: false })
+      sb.from('post_venta').select('*').order('fecha', { ascending: false }),
+      sb.from('abonos_subcontratos').select('*').order('fecha', { ascending: false })
     ]);
     if (o.error) { showToast('Error cargando datos: ' + o.error.message); return; }
     state.obras = o.data || [];
     state.allMovs = {
       facturas: f.data || [], boletas: b.data || [], maestros: m.data || [],
-      abonos: a.data || [], subcontratos: s.data || [], post_venta: p.data || []
+      abonos: a.data || [], subcontratos: s.data || [], post_venta: p.data || [],
+      abonosSub: asb.data || []
     };
+    state.abonosSubOk = !asb.error;
     renderYearSelector();
     if (!$('view-facturas').classList.contains('hidden')) renderFacturasList();
     else if (state.currentObraId) renderObraDetail();
@@ -790,6 +842,13 @@
       </div>
     `;
 
+    $('obra-kpis-mo').innerHTML = `
+      <div class="kpi kpi-total"><div class="k-label">Total Mano de Obra</div><div class="k-val">${fmtCL(c.manoObra)}</div><div class="k-sub" style="color:var(--muted);">Maestros ${fmtCL(c.gastoMae)} · Subcontratos ${fmtCL(c.gastoSub)}</div></div>
+      <div class="kpi"><div class="k-label">Materiales con Factura</div><div class="k-val">${fmtCL(c.gastoFac)}</div><div class="k-sub" style="color:var(--muted);">Neto · c/IVA ${fmtCL(c.totFacConIva)}</div></div>
+      <div class="kpi"><div class="k-label">Materiales con Boleta</div><div class="k-val">${fmtCL(c.gastoBol)}</div><div class="k-sub" style="color:var(--muted);">${c.bols.length} boletas</div></div>
+      <div class="kpi kpi-total"><div class="k-label">Total Materiales</div><div class="k-val">${fmtCL(c.totalMateriales)}</div><div class="k-sub" style="color:var(--muted);">Factura neto + boleta</div></div>
+    `;
+
     // MENÚ / PESTAÑA ACTIVA
     const tab = state.obraTab;
     $('obra-menu').classList.toggle('hidden', !!tab);
@@ -825,35 +884,20 @@
       </div>
     `).join('') : `<div class="empty">Sin boletas registradas.</div>`;
 
-    // MAESTROS (listado; al tocar el nombre se abre el detalle)
+    // MAESTROS (tarjeta: nombre, especialidad, trato grande; abajo pagado y saldo)
     $('list-maestros').innerHTML = c.maes.length ? c.maes.map(m => {
+      const trato = Number(m.monto_trato || 0);
       const pagado = c.abos.filter(a => a.maestro_id === m.id).reduce((s, a) => s + Number(a.monto || 0), 0);
-      const saldo = Math.max(0, Number(m.monto_trato || 0) - pagado);
-      return `
-        <div class="item-row click-row" data-maestro="${m.id}">
-          <div class="item-main">
-            <div class="item-title">👷 <span class="mae-name">${esc(m.nombre)}</span> ${m.especialidad ? `<span style="color:var(--muted); font-weight:500;">· ${esc(m.especialidad)}</span>` : ''}</div>
-            <div class="item-sub">Trato ${fmtCL(m.monto_trato)} · Pagado ${fmtCL(pagado)}</div>
-          </div>
-          <div class="item-right">
-            <div class="item-amt" style="color:${saldo > 0 ? 'var(--red-txt)' : 'var(--green-txt)'}">${saldo > 0 ? 'Saldo ' + fmtCL(saldo) : 'Al día'}</div>
-          </div>
-        </div>`;
+      const saldo = Math.max(0, trato - pagado);
+      const pct = trato > 0 ? Math.min(100, Math.round(pagado / trato * 100)) : 0;
+      return tratoCardHTML({ attr: `data-maestro="${m.id}"`, icon: '👷', nombre: m.nombre, sub: m.especialidad || 'Sin especialidad', label: 'Trato', total: trato, pagado, saldo, pct });
     }).join('') : `<div class="empty">Sin maestros registrados. Presiona "+ Agregar Maestro".</div>`;
 
-    // SUBCONTRATOS (listado; al tocar se abre el detalle)
-    $('list-subcontratos').innerHTML = c.subs.length ? c.subs.map(s => `
-      <div class="item-row click-row" data-sub="${s.id}">
-        <div class="item-main">
-          <div class="item-title">🏗️ <span class="mae-name">${esc(s.contratista)}</span></div>
-          <div class="item-sub">${s.fecha} · ${esc(s.descripcion || 'Subcontrato')}</div>
-        </div>
-        <div class="item-right">
-          <div class="item-amt">${fmtCL(s.monto_total)}</div>
-          <span class="badge ${s.estado === 'pagado' ? 'sem-green' : 'sem-yellow'}">${s.estado === 'pagado' ? 'Pagado' : 'Pendiente'}</span>
-        </div>
-      </div>
-    `).join('') : `<div class="empty">Sin subcontratos registrados. Presiona "+ Agregar Subcontrato".</div>`;
+    // SUBCONTRATOS (misma tarjeta: total, pagado y saldo)
+    $('list-subcontratos').innerHTML = c.subs.length ? c.subs.map(s => {
+      const p = pagoSub(s);
+      return tratoCardHTML({ attr: `data-sub="${s.id}"`, icon: '🏗️', nombre: s.contratista, sub: `${s.descripcion || 'Subcontrato'} · ${s.con_factura ? 'Con factura' : 'Sin factura'}`, label: 'Total', total: p.total, pagado: p.pagado, saldo: p.saldo, pct: p.pct });
+    }).join('') : `<div class="empty">Sin subcontratos registrados. Presiona "+ Agregar Subcontrato".</div>`;
 
     // POST VENTA
     const semPre = semaforoClass(c.utilidadAntesPV, c.contratadoNeto);
@@ -896,6 +940,25 @@
     vo.querySelectorAll('[data-gasto]').forEach(row => row.addEventListener('click', () => openGastoDetalle(row.dataset.gasto, row.dataset.id)));
     vo.querySelectorAll('[data-maestro]').forEach(row => row.addEventListener('click', () => openMaestroDetalle(row.dataset.maestro)));
     vo.querySelectorAll('[data-sub]').forEach(row => row.addEventListener('click', () => openSubDetalle(row.dataset.sub)));
+  }
+
+  // TARJETA DE TRATO (maestros y subcontratos)
+  function tratoCardHTML(t) {
+    return `
+      <div class="trato-card click-row" ${t.attr}>
+        <div class="trato-top">
+          <div style="min-width:0;">
+            <div class="trato-name">${t.icon} <span class="mae-name">${esc(t.nombre)}</span></div>
+            <div class="trato-esp">${esc(t.sub)}</div>
+          </div>
+          <div class="trato-monto"><small>${t.label}</small><strong>${fmtCL(t.total)}</strong></div>
+        </div>
+        <div class="trato-bottom">
+          <div><span>Pagado</span><strong style="color:var(--green-txt);">${fmtCL(t.pagado)}</strong></div>
+          <div><span>Saldo</span><strong style="color:${t.saldo > 0 ? 'var(--red-txt)' : 'var(--green-txt)'};">${t.saldo > 0 ? fmtCL(t.saldo) : 'Al día'}</strong></div>
+        </div>
+        <div class="trato-bar"><div style="width:${t.pct}%;"></div></div>
+      </div>`;
   }
 
   // DETALLE BOLETA / POST VENTA
@@ -977,11 +1040,12 @@
     });
   }
 
-  // DETALLE SUBCONTRATO
+  // DETALLE SUBCONTRATO (con pagos / abonos como los maestros)
   function openSubDetalle(id) {
     const s = state.allMovs.subcontratos.find(x => String(x.id) === String(id));
     if (!s) return;
     const obra = state.obras.find(o => o.id === s.obra_id) || {};
+    const p = pagoSub(s);
     openModal(
       '🏗️ ' + s.contratista,
       `
@@ -994,16 +1058,42 @@
           <div><span>Estado</span>${s.estado === 'pagado' ? '✅ Pagado' : '⏳ Pendiente'}</div>
           <div><span>Neto</span>${fmtCL(s.monto_neto)}</div>
           <div><span>IVA</span>${fmtCL(s.iva)}</div>
-          <div><span>Total</span><strong>${fmtCL(s.monto_total)}</strong></div>
+          <div><span>Total subcontrato</span><strong>${fmtCL(p.total)}</strong></div>
+          <div><span>Pagado</span>${fmtCL(p.pagado)} (${p.pct}%)</div>
+          <div><span>Saldo</span><strong style="color:${p.saldo > 0 ? 'var(--red-txt)' : 'var(--green-txt)'}">${fmtCL(p.saldo)}</strong></div>
+        </div>
+        <div style="background:var(--border); border-radius:99px; height:8px; overflow:hidden;"><div style="width:${p.pct}%; height:100%; background:var(--celeste-dark);"></div></div>
+        <div>
+          <label>Pagos (${p.abonos.length})</label>
+          ${!state.abonosSubOk ? '<div class="empty">Los pagos por abono de subcontratos aún no están activados en la base de datos.</div>' :
+            p.abonos.length ? p.abonos.map(a => `
+            <div class="abono-row">
+              <span>${a.fecha} · ${esc(a.medio_pago || '')} ${a.nota ? `(${esc(a.nota)})` : ''}</span>
+              <span><strong>${fmtCL(a.monto)}</strong> <button class="btn btn-soft btn-sm" style="padding:2px 6px; margin-left:6px;" data-edit-abosub="${a.id}">✏️</button><button class="btn btn-danger btn-sm" style="padding:2px 6px; margin-left:6px;" data-del-abosub="${a.id}">✕</button></span>
+            </div>`).join('') : '<div class="empty">Sin pagos todavía.</div>'}
         </div>
       `,
       `<button id="sd-del" class="btn btn-danger" style="margin-right:auto;">🗑️ Eliminar</button>
        <button id="sd-edit" class="btn btn-soft">✏️ Editar</button>
+       <button id="sd-abono" class="btn btn-soft">+ Pago</button>
        <button id="sd-estado" class="btn btn-soft">${s.estado === 'pagado' ? 'Marcar pendiente' : 'Marcar pagado'}</button>
        <button id="sd-cerrar" class="btn btn-primary">Cerrar</button>`
     );
     $('sd-cerrar').addEventListener('click', closeModal);
     $('sd-edit').addEventListener('click', () => openSubcontratoModal(s));
+    $('sd-abono').addEventListener('click', () => {
+      if (!state.abonosSubOk) return showToast('Falta activar los pagos de subcontratos en Supabase');
+      openAbonoSubModal(s.id);
+    });
+    $('modal-body').querySelectorAll('[data-edit-abosub]').forEach(btn => btn.addEventListener('click', () => {
+      const a = p.abonos.find(x => String(x.id) === String(btn.dataset.editAbosub)); if (a) openAbonoSubModal(s.id, a);
+    }));
+    $('modal-body').querySelectorAll('[data-del-abosub]').forEach(btn => btn.addEventListener('click', async () => {
+      if (!confirm('¿Eliminar este pago?')) return;
+      const { error } = await sb.from('abonos_subcontratos').delete().eq('id', btn.dataset.delAbosub);
+      if (error) return showToast('Error: ' + error.message);
+      showToast('Pago eliminado'); await loadAllData(); openSubDetalle(s.id);
+    }));
     $('sd-estado').addEventListener('click', async () => {
       const nuevo = s.estado === 'pagado' ? 'pendiente' : 'pagado';
       const { error } = await sb.from('subcontratos').update({ estado: nuevo }).eq('id', s.id);
@@ -1015,6 +1105,50 @@
       const { error } = await sb.from('subcontratos').delete().eq('id', s.id);
       if (error) return showToast('Error: ' + error.message);
       closeModal(); showToast('Eliminado'); await loadAllData();
+    });
+  }
+
+  // MODAL PAGO / ABONO A SUBCONTRATO
+  function openAbonoSubModal(subId, rec = null) {
+    openModal(
+      rec ? 'Editar Pago' : 'Registrar Pago a Subcontrato',
+      `
+        <div class="grid-2">
+          <div><label>Fecha</label><input id="as-fecha" type="date" value="${rec?.fecha || todayISO()}" /></div>
+          <div><label>Monto Pago ($)</label><input id="as-monto" inputmode="numeric" placeholder="0" value="${rec ? fmtInputCL(rec.monto) : ''}" /></div>
+        </div>
+        <div class="grid-2">
+          <div>
+            <label>Medio de Pago</label>
+            <select id="as-medio">
+              <option>Transferencia</option><option>Efectivo</option><option>Cheque</option><option>Otro</option>
+            </select>
+          </div>
+          <div><label>Nota (opcional)</label><input id="as-nota" placeholder="Ej: Estado de pago 1" value="${esc(rec?.nota || '')}" /></div>
+        </div>
+      `,
+      `<button id="m-cancel" class="btn btn-soft">Cancelar</button><button id="m-save" class="btn btn-primary">Guardar Pago</button>`
+    );
+    bindMoneyInput($('as-monto'));
+    if (rec?.medio_pago) $('as-medio').value = rec.medio_pago;
+    $('m-cancel').addEventListener('click', () => openSubDetalle(subId));
+    $('m-save').addEventListener('click', async () => {
+      const monto = parseCL($('as-monto').value);
+      if (!monto) return showToast('Ingresa un monto');
+      const datos = { fecha: $('as-fecha').value, monto, medio_pago: $('as-medio').value, nota: $('as-nota').value.trim() };
+      const { error } = rec
+        ? await sb.from('abonos_subcontratos').update(datos).eq('id', rec.id)
+        : await sb.from('abonos_subcontratos').insert({ subcontrato_id: subId, obra_id: state.currentObraId, ...datos });
+      if (error) return showToast('Error: ' + error.message);
+      await loadAllData();
+      // Si los pagos cubren el total, el subcontrato queda "Pagado"
+      const s = state.allMovs.subcontratos.find(x => String(x.id) === String(subId));
+      if (s && s.estado !== 'pagado' && pagoSub(s).sumAb >= Number(s.monto_total || 0) && Number(s.monto_total) > 0) {
+        await sb.from('subcontratos').update({ estado: 'pagado' }).eq('id', s.id);
+        await loadAllData();
+      }
+      closeModal(); showToast(rec ? 'Pago actualizado' : 'Pago registrado');
+      openSubDetalle(subId);
     });
   }
 
