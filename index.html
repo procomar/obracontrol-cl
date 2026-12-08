@@ -169,6 +169,8 @@
     .kpi-wide { grid-column: 1 / -1; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; padding-top:8px !important; padding-bottom:8px !important; }
     .kpi-wide .k-val { margin-top:0; font-size:1.3rem; }
     .kpi-wide .k-sub { margin-top:0; }
+    .menu-sep { display:flex; align-items:center; gap:10px; margin:6px 0 12px; color: var(--celeste-dark); font-weight:800; font-size:.85rem; text-transform:uppercase; letter-spacing:.5px; }
+    .menu-sep::before, .menu-sep::after { content:''; flex:1; height:2px; background: var(--celeste); border-radius:2px; opacity:.6; }
     #obra-menu.menu-grid { grid-template-columns: 1fr 1fr; gap:10px; }
     #obra-menu .menu-btn { padding:12px 10px; }
     #obra-menu .menu-btn .mi { font-size:1.5rem; }
@@ -319,6 +321,7 @@
     <div class="kpi-grid kpi-grid-4" id="obra-kpis-mo"></div>
 
     <!-- MENÚ DE LA OBRA -->
+    <div class="menu-sep" id="obra-menu-title"><span>Gestión de la obra</span></div>
     <div id="obra-menu" class="menu-grid">
       <button class="menu-btn" data-tab="facturas"><span class="mi">📄</span><span class="mt">Facturas</span><span class="ms" id="ms-facturas"></span></button>
       <button class="menu-btn" data-tab="boletas"><span class="mi">🧾</span><span class="mt">Boletas</span><span class="ms" id="ms-boletas"></span></button>
@@ -858,7 +861,7 @@
     // MENÚ / PESTAÑA ACTIVA
     const tab = state.obraTab;
     $('obra-menu').classList.toggle('hidden', !!tab);
-    ['obra-kpis','obra-kpis-mo-title','obra-kpis-mo'].forEach(id => $(id).classList.toggle('hidden', !!tab));
+    ['obra-kpis','obra-kpis-mo-title','obra-kpis-mo','obra-menu-title'].forEach(id => $(id).classList.toggle('hidden', !!tab));
     document.querySelectorAll('.obra-tab').forEach(sec => sec.classList.toggle('hidden', sec.id !== 'tab-' + tab));
     $('btn-volver').textContent = tab ? '← Menú obra' : '← Volver';
     const totFac = c.facs.reduce((a, f) => a + Number(f.monto_total || 0), 0);
