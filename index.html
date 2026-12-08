@@ -207,7 +207,8 @@
     }
     .modal-head h3 { color: var(--titulo); font-size: 1.05rem; }
     .modal-body { padding: 16px; display: flex; flex-direction: column; gap: 11px; }
-    .modal-foot { padding: 12px 16px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; gap: 8px; }
+    .modal-foot { padding: 12px 16px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+    @media (max-width: 640px) { .modal-foot { display: grid; grid-template-columns: 1fr 1fr; } .modal-foot .btn { width: 100%; white-space: nowrap; padding: 10px 8px; } .modal-foot .btn:last-child:nth-child(odd) { grid-column: 1 / -1; } }
 
     /* SCANNER */
     #scanner-video { width: 100%; border-radius: 10px; background: #000; max-height: 300px; object-fit: cover; }
