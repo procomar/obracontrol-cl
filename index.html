@@ -309,7 +309,7 @@
     </div>
 
     <div class="kpi-grid" id="obra-kpis"></div>
-    <div class="kpi-title">Mano de obra y materiales</div>
+    <div class="kpi-title" id="obra-kpis-mo-title">Mano de obra y materiales</div>
     <div class="kpi-grid kpi-grid-4" id="obra-kpis-mo"></div>
 
     <!-- MENÚ DE LA OBRA -->
@@ -852,6 +852,7 @@
     // MENÚ / PESTAÑA ACTIVA
     const tab = state.obraTab;
     $('obra-menu').classList.toggle('hidden', !!tab);
+    ['obra-kpis','obra-kpis-mo-title','obra-kpis-mo'].forEach(id => $(id).classList.toggle('hidden', !!tab));
     document.querySelectorAll('.obra-tab').forEach(sec => sec.classList.toggle('hidden', sec.id !== 'tab-' + tab));
     $('btn-volver').textContent = tab ? '← Menú obra' : '← Volver';
     const totFac = c.facs.reduce((a, f) => a + Number(f.monto_total || 0), 0);
