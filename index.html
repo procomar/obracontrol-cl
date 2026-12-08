@@ -1082,6 +1082,11 @@
           </label>
         </div>
         <div id="ia-box" class="ia-box">🤖 Saca una foto o sube el PDF de la factura y la IA llena los datos sola. Revisa antes de guardar.</div>
+        <div id="ia-extra" class="hidden ia-box" style="border-color:#e0a800; background:#fff8e1;">
+          ⚠️ La foto no muestra el proveedor ni su RUT (están arriba, en el encabezado). Saca una foto de la parte de arriba y los completo.
+          <div style="margin-top:8px;"><button type="button" id="btn-extra-cam" class="btn btn-primary" style="width:100%;">📸 Foto del encabezado</button></div>
+          <input id="f-cam2" type="file" accept="image/*" capture="environment" class="hidden" />
+        </div>
         <div id="f-pdf-name" class="hidden" style="font-size:.84rem; color:var(--muted);"></div>
         <div id="scan-wrap" class="hidden">
           <video id="scanner-video" playsinline muted></video>
@@ -1186,10 +1191,30 @@
           $('f-detalle').classList.remove('hidden');
         }
         box.textContent = '✅ Datos llenados por la IA. Revisa que estén bien y presiona Guardar.';
+        $('ia-extra').classList.toggle('hidden', !!($('f-prov').value.trim() && $('f-rut').value.trim()));
       } catch (err) {
         box.textContent = '⚠️ ' + err.message + '. Puedes llenar los datos a mano.';
       } finally { save.disabled = false; }
     };
+    $('btn-extra-cam').addEventListener('click', () => $('f-cam2').click());
+    $('f-cam2').addEventListener('change', async (e) => {
+      const f2 = e.target.files[0]; if (!f2) return;
+      const box = $('ia-box'); const save = $('m-save');
+      box.textContent = '🤖 Leyendo el encabezado...'; save.disabled = true;
+      try {
+        const d = await leerFacturaIA(f2);
+        if (d.proveedor && !$('f-prov').value.trim()) $('f-prov').value = d.proveedor;
+        if (d.rut_proveedor && !$('f-rut').value.trim()) $('f-rut').value = d.rut_proveedor;
+        if (d.folio) $('f-folio').value = String(d.folio);
+        if (!$('f-desc').value.trim() && Array.isArray(d.detalle) && d.detalle.length) {
+          $('f-desc').value = d.detalle.map(it => it.descripcion).filter(Boolean).join(', ').slice(0, 120);
+        }
+        const ok = $('f-prov').value.trim() && $('f-rut').value.trim();
+        box.textContent = ok ? '✅ Proveedor y RUT completados. Revisa y presiona Guardar.' : '⚠️ Tampoco pude leer el proveedor en esa foto. Escríbelo a mano.';
+        $('ia-extra').classList.toggle('hidden', !!ok);
+      } catch (err) { box.textContent = '⚠️ ' + err.message + '. Puedes escribir el proveedor a mano.'; }
+      finally { save.disabled = false; e.target.value = ''; }
+    });
     $('f-file').addEventListener('change', onFile);
     $('f-cam').addEventListener('change', onFile);
 
@@ -1277,6 +1302,39 @@
       }
     };
 
+    // Busca el rectángulo con más cambios blanco/negro (el PDF417) en una versión chica de la foto
+    const findBarcodeRegion = (bmp) => {
+      try {
+        const S = 400 / Math.max(bmp.width, bmp.height);
+        const w = Math.max(1, Math.round(bmp.width * S)), h = Math.max(1, Math.round(bmp.height * S));
+        const c = document.createElement('canvas'); c.width = w; c.height = h;
+        const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(bmp, 0, 0, w, h);
+        const d = x.getImageData(0, 0, w, h).data;
+        const g = new Float32Array(w * h);
+        for (let i = 0; i < w * h; i++) g[i] = d[i * 4] * .3 + d[i * 4 + 1] * .59 + d[i * 4 + 2] * .11;
+        const edge = new Uint8Array(w * h);
+        for (let yy = 0; yy < h; yy++) for (let xx = 1; xx < w; xx++) if (Math.abs(g[yy * w + xx] - g[yy * w + xx - 1]) > 40) edge[yy * w + xx] = 1;
+        const rows = new Array(h).fill(0);
+        for (let yy = 0; yy < h; yy++) { let n = 0; for (let xx = 0; xx < w; xx++) n += edge[yy * w + xx]; rows[yy] = n; }
+        const maxR = Math.max(...rows); if (maxR < 15) return null;
+        const thr = maxR * 0.45;
+        let best = null, st = -1;
+        for (let yy = 0; yy <= h; yy++) {
+          const on = yy < h && rows[yy] > thr;
+          if (on && st < 0) st = yy;
+          if (!on && st >= 0) { if (!best || yy - st > best[1] - best[0]) best = [st, yy]; st = -1; }
+        }
+        if (!best || best[1] - best[0] < 8) return null;
+        const cols = new Array(w).fill(0);
+        for (let yy = best[0]; yy < best[1]; yy++) for (let xx = 0; xx < w; xx++) cols[xx] += edge[yy * w + xx];
+        const maxC = Math.max(...cols); let x0 = 0, x1 = w - 1;
+        while (x0 < w && cols[x0] < maxC * 0.15) x0++;
+        while (x1 > x0 && cols[x1] < maxC * 0.15) x1--;
+        const mx = (x1 - x0) * 0.08 + 4, my = (best[1] - best[0]) * 0.12 + 4;
+        const X0 = Math.max(0, x0 - mx), Y0 = Math.max(0, best[0] - my), X1 = Math.min(w, x1 + mx), Y1 = Math.min(h, best[1] + my);
+        return { x: X0 / S, y: Y0 / S, w: (X1 - X0) / S, h: (Y1 - Y0) / S };
+      } catch { return null; }
+    };
     // Leer el timbre desde una foto (más nítida que el video)
     const decodeFromPhoto = async (file) => {
       $('scan-status').textContent = '⏳ Leyendo timbre de la foto...';
@@ -1284,6 +1342,22 @@
       const det = await nativeDetector();
       if (det) {
         try { const c = await det.detect(bmp); if (c.length) return c[0].rawValue; } catch {}
+      }
+      // Recorta la zona densa del timbre y la amplía (ayuda con boletas arrugadas o fotos lejanas)
+      const crop = findBarcodeRegion(bmp);
+      if (crop) {
+        const cw = crop.w, ch = crop.h, k = Math.min(3, 1800 / cw);
+        const cc = document.createElement('canvas'); cc.width = Math.round(cw * k); cc.height = Math.round(ch * k);
+        const cx = cc.getContext('2d', { willReadFrequently: true });
+        cx.imageSmoothingEnabled = true; cx.fillStyle = '#fff'; cx.fillRect(0, 0, cc.width, cc.height);
+        cx.drawImage(bmp, crop.x, crop.y, cw, ch, 0, 0, cc.width, cc.height);
+        if (det) { try { const c = await det.detect(cc); if (c.length) return c[0].rawValue; } catch {} }
+        if (window.ZXing) {
+          const zx0 = new ZXing.MultiFormatReader(); zx0.setHints(zxHints());
+          for (const Bin of [ZXing.HybridBinarizer, ZXing.GlobalHistogramBinarizer]) {
+            try { const r = zx0.decode(new ZXing.BinaryBitmap(new Bin(new ZXing.HTMLCanvasElementLuminanceSource(cc)))); if (r) return r.getText(); } catch {}
+          }
+        }
       }
       if (!window.ZXing) return null;
       const zx = new ZXing.MultiFormatReader(); zx.setHints(zxHints());
