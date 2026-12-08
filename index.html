@@ -5,6 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#3B7FB3" />
   <title>ObraControl CL</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/png" href="/favicon.png" />
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="ObraControl" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://unpkg.com/@zxing/library@0.20.0/umd/index.min.js"></script>
   <style>
@@ -178,6 +185,14 @@
       background: #1E293B; color: #fff; padding: 10px 16px; border-radius: 999px;
       font-size: .86rem; font-weight: 600; z-index: 90; box-shadow: 0 6px 20px rgba(0,0,0,.25);
     }
+    .brand { display:flex; align-items:center; gap:9px; }
+    .brand img { width:30px; height:30px; border-radius:8px; box-shadow:0 1px 4px rgba(0,0,0,.2); }
+    .fac-row { cursor:pointer; }
+    .fac-row:hover { border-color: var(--celeste); }
+    .pdf-thumb { width:44px; height:44px; border-radius:7px; border:1px solid var(--border); display:flex; align-items:center; justify-content:center; font-size:.7rem; font-weight:800; color:var(--red-txt); background:var(--red-bg); }
+    .det-grid { display:grid; grid-template-columns: 1fr 1fr; gap:8px 14px; font-size:.88rem; }
+    .det-grid span { display:block; font-size:.72rem; color:var(--muted); font-weight:600; text-transform:uppercase; }
+    .ia-box { background: var(--celeste-soft); border:1px dashed var(--celeste); border-radius:10px; padding:10px; font-size:.84rem; color:var(--celeste-dark); }
     .pv-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
   </style>
 </head>
@@ -185,8 +200,9 @@
 
   <!-- BARRA SUPERIOR -->
   <header class="topbar">
-    <h1>ObraControl CL</h1>
+    <div class="brand"><img src="/icons/icon-192.png" alt="" /><h1>ObraControl CL</h1></div>
     <div class="topbar-right">
+      <button id="btn-install" class="btn btn-light btn-sm hidden">⬇️ Instalar app</button>
       <span id="user-email" style="font-size:.8rem; opacity:.9;" class="hidden"></span>
       <button id="btn-logout" class="btn btn-light btn-sm hidden">Salir</button>
     </div>
@@ -226,7 +242,10 @@
           <option value="todas">Todas</option>
         </select>
       </div>
-      <button id="btn-nueva-obra" class="btn btn-primary">+ Nueva Obra</button>
+      <div class="toolbar-group">
+        <button id="btn-ver-facturas" class="btn btn-soft">📋 Facturas</button>
+        <button id="btn-nueva-obra" class="btn btn-primary">+ Nueva Obra</button>
+      </div>
     </div>
 
     <div class="kpi-grid" id="home-kpis"></div>
@@ -255,6 +274,8 @@
       <div class="sec-head">
         <h3>📄 Facturas</h3>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button id="btn-fac-ia" class="btn btn-light btn-sm">🤖 Leer con IA</button>
+          <button id="btn-fac-lista" class="btn btn-light btn-sm">📋 Ver listado</button>
           <button id="btn-fac-qr" class="btn btn-light btn-sm">📷 Escanear QR / Timbre</button>
           <button id="btn-fac-foto" class="btn btn-light btn-sm">🖼️ Con Foto</button>
           <button id="btn-fac-add" class="btn btn-light btn-sm">+ Manual</button>
@@ -303,6 +324,24 @@
     </section>
   </main>
 
+  <!-- PANTALLA LISTADO DE FACTURAS -->
+  <main id="view-facturas" class="container hidden">
+    <div class="obra-hero">
+      <div>
+        <h2>📋 Listado de Facturas</h2>
+        <p id="lf-resumen"></p>
+      </div>
+      <button id="btn-lf-volver" class="btn btn-light btn-sm">← Volver</button>
+    </div>
+    <div class="toolbar">
+      <div class="toolbar-group" style="flex:1;">
+        <select id="lf-obra" style="width:auto; min-width:170px;"></select>
+        <input id="lf-buscar" placeholder="Buscar proveedor, RUT o folio..." style="flex:1; min-width:180px;" />
+      </div>
+    </div>
+    <div class="section"><div class="sec-body" id="lf-list"></div></div>
+  </main>
+
   <!-- MODAL GENÉRICO -->
   <div id="modal-bg" class="modal-bg hidden">
     <div class="modal">
@@ -344,7 +383,9 @@
     filterEstado: 'ejecucion',
     currentObraId: null,
     scannerStream: null,
-    scannerStop: null
+    scannerStop: null,
+    lfVolverA: 'home',
+    lfObra: 'todas'
   };
 
   // UTILIDADES DE FORMATO CHILENO
@@ -454,15 +495,47 @@
     });
   }
 
+  const isPDF = (file) => file && (file.type === 'application/pdf' || /\.pdf$/i.test(file.name || ''));
+  const isPdfUrl = (url) => /\.pdf($|\?)/i.test(url || '');
   async function uploadPhoto(file) {
     if (!file) return '';
-    const blob = await compressImage(file);
-    const path = `${state.user.id}/${Date.now()}_${Math.random().toString(36).slice(2, 7)}.jpg`;
-    const { error } = await sb.storage.from('comprobantes').upload(path, blob, { contentType: 'image/jpeg' });
+    const pdf = isPDF(file);
+    const blob = pdf ? file : await compressImage(file);
+    const ext = pdf ? 'pdf' : 'jpg';
+    const path = `${state.user.id}/${Date.now()}_${Math.random().toString(36).slice(2, 7)}.${ext}`;
+    const { error } = await sb.storage.from('comprobantes').upload(path, blob, { contentType: pdf ? 'application/pdf' : 'image/jpeg' });
     if (error) throw error;
     const { data } = sb.storage.from('comprobantes').getPublicUrl(path);
     return data.publicUrl;
   }
+
+  // LECTURA DE FACTURA CON IA (Gemini vía /api/leer-factura)
+  function blobToBase64(blob) {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result).split(',')[1]);
+      r.onerror = reject;
+      r.readAsDataURL(blob);
+    });
+  }
+  async function leerFacturaIA(file) {
+    const pdf = isPDF(file);
+    const blob = pdf ? file : await compressImage(file);
+    if (blob.size > 4 * 1024 * 1024) throw new Error('El archivo es muy grande (máx. 4 MB)');
+    const data = await blobToBase64(blob);
+    const { data: ses } = await sb.auth.getSession();
+    const token = ses?.session?.access_token;
+    const r = await fetch('/api/leer-factura', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify({ data, mimeType: pdf ? 'application/pdf' : 'image/jpeg' })
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'No se pudo leer la factura');
+    return j;
+  }
+  // ¿La tabla facturas tiene esta columna? (para no romper si no existe)
+  const facturasTiene = (col) => state.allMovs.facturas.some(f => Object.prototype.hasOwnProperty.call(f, col));
 
   // PARSEADOR DE TIMBRE SII (XML PDF417) Y QR
   function parseSIICode(raw) {
@@ -513,7 +586,8 @@
       abonos: a.data || [], subcontratos: s.data || [], post_venta: p.data || []
     };
     renderYearSelector();
-    if (state.currentObraId) renderObraDetail();
+    if (!$('view-facturas').classList.contains('hidden')) renderFacturasList();
+    else if (state.currentObraId) renderObraDetail();
     else renderHome();
   }
 
@@ -531,6 +605,7 @@
   function renderHome() {
     $('view-auth').classList.add('hidden');
     $('view-obra').classList.add('hidden');
+    $('view-facturas').classList.add('hidden');
     $('view-home').classList.remove('hidden');
 
     const obrasYear = state.selectedYear === 'historico'
@@ -609,6 +684,7 @@
     if (!obra) { state.currentObraId = null; renderHome(); return; }
 
     $('view-home').classList.add('hidden');
+    $('view-facturas').classList.add('hidden');
     $('view-obra').classList.remove('hidden');
 
     const c = calcObra(obra);
@@ -632,8 +708,8 @@
 
     // FACTURAS
     $('list-facturas').innerHTML = c.facs.length ? c.facs.map(f => `
-      <div class="item-row">
-        ${f.foto_url ? `<img src="${f.foto_url}" class="thumb" data-full="${f.foto_url}" alt="Factura" />` : ''}
+      <div class="item-row fac-row" data-fac="${f.id}">
+        ${thumbHTML(f.foto_url)}
         <div class="item-main">
           <div class="item-title">${esc(f.proveedor)} ${f.folio ? `<span style="color:var(--muted); font-weight:500;">(Folio ${esc(f.folio)})</span>` : ''}</div>
           <div class="item-sub">${f.fecha} · ${f.tipo === 'afecta' ? 'Afecta (IVA ' + fmtCL(f.iva) + ')' : 'Exenta (Sin IVA)'}</div>
@@ -744,6 +820,12 @@
       });
     });
 
+    $('view-obra').querySelectorAll('.fac-row[data-fac]').forEach(row => {
+      row.addEventListener('click', (e) => {
+        if (e.target.closest('button, img, a')) return;
+        openFacturaDetalle(row.dataset.fac);
+      });
+    });
     $('view-obra').querySelectorAll('[data-abono]').forEach(btn => {
       btn.addEventListener('click', () => openAbonoModal(btn.dataset.abono));
     });
@@ -851,10 +933,16 @@
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button type="button" id="btn-start-scan" class="btn btn-soft btn-sm">📷 Escanear QR / Timbre SII</button>
           <label class="btn btn-soft btn-sm" style="margin:0; cursor:pointer;">
-            🖼️ Sacar / Subir Foto
-            <input id="f-file" type="file" accept="image/*" capture="environment" class="hidden" />
+            📸 Sacar foto
+            <input id="f-cam" type="file" accept="image/*" capture="environment" class="hidden" />
+          </label>
+          <label class="btn btn-soft btn-sm" style="margin:0; cursor:pointer;">
+            📎 Subir foto o PDF
+            <input id="f-file" type="file" accept="image/*,application/pdf" class="hidden" />
           </label>
         </div>
+        <div id="ia-box" class="ia-box">🤖 Saca una foto o sube el PDF de la factura y la IA llena los datos sola. Revisa antes de guardar.</div>
+        <div id="f-pdf-name" class="hidden" style="font-size:.84rem; color:var(--muted);"></div>
         <div id="scan-wrap" class="hidden">
           <video id="scanner-video" playsinline muted></video>
           <p id="scan-status" style="font-size:.8rem; color:var(--muted); margin-top:4px;">Apunta al código QR o Timbre Electrónico SII...</p>
@@ -865,7 +953,11 @@
           <div><label>Fecha</label><input id="f-fecha" type="date" value="${todayISO()}" /></div>
           <div><label>Folio</label><input id="f-folio" placeholder="Ej: 12450" /></div>
         </div>
-        <div><label>Proveedor</label><input id="f-prov" placeholder="Ej: Sodimac / Ferretería..." /></div>
+        <div class="grid-2">
+          <div><label>Proveedor</label><input id="f-prov" placeholder="Ej: Sodimac / Ferretería..." /></div>
+          <div><label>RUT Proveedor</label><input id="f-rut" placeholder="Ej: 76.123.456-7" /></div>
+        </div>
+        <div id="f-detalle" class="hidden"></div>
         <div>
           <label>Tipo de Factura</label>
           <select id="f-tipo">
@@ -900,13 +992,52 @@
     bindMoneyInput($('f-total'), syncFromTotal);
     $('f-tipo').addEventListener('change', () => syncFromNeto(parseCL($('f-neto').value)));
 
-    $('f-file').addEventListener('change', (e) => {
+    let iaDetalle = [];
+    const onFile = async (e) => {
       selectedFile = e.target.files[0] || null;
-      if (selectedFile) {
+      if (!selectedFile) return;
+      if (isPDF(selectedFile)) {
+        $('f-preview').classList.add('hidden');
+        $('f-pdf-name').textContent = '📄 ' + selectedFile.name;
+        $('f-pdf-name').classList.remove('hidden');
+      } else {
+        $('f-pdf-name').classList.add('hidden');
         $('f-preview').src = URL.createObjectURL(selectedFile);
         $('f-preview').classList.remove('hidden');
       }
-    });
+      const box = $('ia-box');
+      const save = $('m-save');
+      box.textContent = '🤖 Leyendo la factura con IA...';
+      save.disabled = true;
+      try {
+        const d = await leerFacturaIA(selectedFile);
+        if (d.proveedor) $('f-prov').value = d.proveedor;
+        if (d.rut_proveedor) $('f-rut').value = d.rut_proveedor;
+        if (d.folio) $('f-folio').value = String(d.folio);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(d.fecha || '')) $('f-fecha').value = d.fecha;
+        $('f-tipo').value = d.tipo === 'exenta' ? 'exenta' : 'afecta';
+        const total = Math.round(Number(d.monto_total) || 0);
+        const neto = Math.round(Number(d.monto_neto) || 0) + Math.round(Number(d.monto_exento) || 0);
+        if (total) {
+          $('f-total').value = fmtInputCL(total);
+          if (neto) {
+            $('f-neto').value = fmtInputCL(neto);
+            $('f-iva').value = fmtCL($('f-tipo').value === 'afecta' ? total - neto : 0);
+          } else syncFromTotal(total);
+        } else if (neto) { $('f-neto').value = fmtInputCL(neto); syncFromNeto(neto); }
+        iaDetalle = Array.isArray(d.detalle) ? d.detalle : [];
+        if (iaDetalle.length) {
+          $('f-detalle').innerHTML = `<label>Detalle leído (${iaDetalle.length} ítems)</label>` + iaDetalle.map(it =>
+            `<div class="abono-row"><span>${esc(it.cantidad ? it.cantidad + ' × ' : '')}${esc(it.descripcion)}</span><strong>${fmtCL(it.total)}</strong></div>`).join('');
+          $('f-detalle').classList.remove('hidden');
+        }
+        box.textContent = '✅ Datos llenados por la IA. Revisa que estén bien y presiona Guardar.';
+      } catch (err) {
+        box.textContent = '⚠️ ' + err.message + '. Puedes llenar los datos a mano.';
+      } finally { save.disabled = false; }
+    };
+    $('f-file').addEventListener('change', onFile);
+    $('f-cam').addEventListener('change', onFile);
 
     const applyScanResult = (text) => {
       const parsed = parseSIICode(text);
@@ -974,10 +1105,13 @@
       btn.disabled = true; btn.textContent = 'Guardando...';
       try {
         const foto_url = selectedFile ? await uploadPhoto(selectedFile) : '';
-        const { error } = await sb.from('facturas').insert({
+        const row = {
           obra_id: state.currentObraId, fecha: $('f-fecha').value, folio: $('f-folio').value.trim(),
           proveedor, tipo, monto_neto: neto, iva, monto_total: total || neto + iva, foto_url
-        });
+        };
+        if (facturasTiene('rut_proveedor')) row.rut_proveedor = $('f-rut').value.trim();
+        if (facturasTiene('detalle')) row.detalle = iaDetalle;
+        const { error } = await sb.from('facturas').insert(row);
         if (error) throw error;
         closeModal();
         showToast('Factura guardada');
@@ -989,7 +1123,8 @@
     });
 
     if (mode === 'qr') startScan();
-    if (mode === 'foto') $('f-file').click();
+    if (mode === 'foto') $('f-cam').click();
+    if (mode === 'ia') $('f-file').click();
   }
 
   // MODAL BOLETA O POST VENTA
@@ -1151,6 +1286,106 @@
     });
   }
 
+  // MINIATURA (FOTO O PDF)
+  function thumbHTML(url) {
+    if (!url) return '';
+    if (isPdfUrl(url)) return `<a href="${url}" target="_blank" rel="noopener" class="pdf-thumb" title="Ver PDF">PDF</a>`;
+    return `<img src="${url}" class="thumb" data-full="${url}" alt="Factura" />`;
+  }
+
+  // LISTADO GENERAL DE FACTURAS
+  function openFacturasList(obraId) {
+    state.lfVolverA = state.currentObraId ? 'obra' : 'home';
+    state.lfObra = obraId || 'todas';
+    $('lf-buscar').value = '';
+    renderFacturasList();
+  }
+  function renderFacturasList() {
+    $('view-auth').classList.add('hidden');
+    $('view-home').classList.add('hidden');
+    $('view-obra').classList.add('hidden');
+    $('view-facturas').classList.remove('hidden');
+    const sel = $('lf-obra');
+    sel.innerHTML = `<option value="todas">Todas las obras</option>` +
+      state.obras.map(o => `<option value="${o.id}">${esc(o.nombre)}</option>`).join('');
+    sel.value = state.obras.some(o => o.id === state.lfObra) ? state.lfObra : 'todas';
+    const q = $('lf-buscar').value.trim().toLowerCase();
+    const nombreObra = (id) => (state.obras.find(o => o.id === id) || {}).nombre || 'Sin obra';
+    const facs = state.allMovs.facturas.filter(f =>
+      (sel.value === 'todas' || f.obra_id === sel.value) &&
+      (!q || [f.proveedor, f.folio, f.rut_proveedor].some(v => String(v || '').toLowerCase().includes(q)))
+    );
+    const tNeto = facs.reduce((a, f) => a + Number(f.monto_neto || 0), 0);
+    const tIva = facs.reduce((a, f) => a + Number(f.iva || 0), 0);
+    const tTot = facs.reduce((a, f) => a + Number(f.monto_total || 0), 0);
+    $('lf-resumen').textContent = `${facs.length} facturas · Neto ${fmtCL(tNeto)} · IVA ${fmtCL(tIva)} · Total ${fmtCL(tTot)}`;
+    $('lf-list').innerHTML = facs.length ? facs.map(f => `
+      <div class="item-row fac-row" data-fac="${f.id}">
+        ${thumbHTML(f.foto_url)}
+        <div class="item-main">
+          <div class="item-title">${esc(f.proveedor)} ${f.folio ? `<span style="color:var(--muted); font-weight:500;">(Folio ${esc(f.folio)})</span>` : ''}</div>
+          <div class="item-sub">${f.fecha} · ${esc(nombreObra(f.obra_id))} · ${f.tipo === 'afecta' ? 'Afecta' : 'Exenta'}</div>
+        </div>
+        <div class="item-right">
+          <div class="item-amt">${fmtCL(f.monto_total)}</div>
+          <div style="display:flex; gap:6px;">
+            <button class="btn btn-soft btn-sm" data-ver="${f.id}">Ver detalle</button>
+            <button class="btn btn-danger btn-sm" data-borrar="${f.id}">Eliminar</button>
+          </div>
+        </div>
+      </div>
+    `).join('') : `<div class="empty">No hay facturas con este filtro.</div>`;
+    $('lf-list').querySelectorAll('img[data-full]').forEach(img => img.addEventListener('click', () => {
+      $('img-full').src = img.dataset.full; $('img-modal').classList.remove('hidden');
+    }));
+    $('lf-list').querySelectorAll('.fac-row[data-fac]').forEach(row => row.addEventListener('click', (e) => {
+      if (e.target.closest('[data-borrar], img, a')) return;
+      openFacturaDetalle(row.dataset.fac);
+    }));
+    $('lf-list').querySelectorAll('[data-borrar]').forEach(btn => btn.addEventListener('click', () => borrarFactura(btn.dataset.borrar)));
+  }
+  async function borrarFactura(id) {
+    if (!confirm('¿Eliminar esta factura? Esta acción no se puede deshacer.')) return false;
+    const { error } = await sb.from('facturas').delete().eq('id', id);
+    if (error) { showToast('Error: ' + error.message); return false; }
+    showToast('Factura eliminada');
+    await loadAllData();
+    return true;
+  }
+  function openFacturaDetalle(id) {
+    const f = state.allMovs.facturas.find(x => String(x.id) === String(id));
+    if (!f) return;
+    const obra = state.obras.find(o => o.id === f.obra_id);
+    let det = f.detalle;
+    if (typeof det === 'string') { try { det = JSON.parse(det); } catch { det = []; } }
+    const foto = !f.foto_url ? '<div class="empty">Sin foto ni PDF adjunto.</div>'
+      : isPdfUrl(f.foto_url) ? `<a class="btn btn-soft" href="${f.foto_url}" target="_blank" rel="noopener">📄 Abrir PDF de la factura</a>`
+      : `<img src="${f.foto_url}" class="foto-preview" style="max-height:300px; cursor:pointer;" id="det-foto" />`;
+    openModal(
+      `Factura ${f.folio ? 'Folio ' + f.folio : ''}`,
+      `
+        ${foto}
+        <div class="det-grid">
+          <div><span>Proveedor</span>${esc(f.proveedor)}</div>
+          <div><span>RUT</span>${esc(f.rut_proveedor || '—')}</div>
+          <div><span>Folio</span>${esc(f.folio || '—')}</div>
+          <div><span>Fecha</span>${f.fecha || '—'}</div>
+          <div><span>Obra</span>${esc(obra ? obra.nombre : 'Sin obra')}</div>
+          <div><span>Tipo</span>${f.tipo === 'afecta' ? 'Afecta (con IVA)' : 'Exenta (sin IVA)'}</div>
+          <div><span>Neto</span>${fmtCL(f.monto_neto)}</div>
+          <div><span>IVA</span>${fmtCL(f.iva)}</div>
+          <div><span>Total</span><strong>${fmtCL(f.monto_total)}</strong></div>
+        </div>
+        ${Array.isArray(det) && det.length ? `<div><label>Detalle</label>${det.map(it =>
+          `<div class="abono-row"><span>${esc(it.cantidad ? it.cantidad + ' × ' : '')}${esc(it.descripcion)}</span><strong>${fmtCL(it.total)}</strong></div>`).join('')}</div>` : ''}
+      `,
+      `<button id="det-del" class="btn btn-danger" style="margin-right:auto;">🗑️ Eliminar factura</button><button id="det-cerrar" class="btn btn-primary">Cerrar</button>`
+    );
+    if ($('det-foto')) $('det-foto').addEventListener('click', () => { $('img-full').src = f.foto_url; $('img-modal').classList.remove('hidden'); });
+    $('det-cerrar').addEventListener('click', closeModal);
+    $('det-del').addEventListener('click', async () => { if (await borrarFactura(f.id)) closeModal(); });
+  }
+
   // EXPORTAR CSV COMPATIBLE CON EXCEL CHILE
   function exportCSV() {
     const obra = state.obras.find(o => o.id === state.currentObraId);
@@ -1190,6 +1425,7 @@
       $('btn-logout').classList.add('hidden');
       $('view-home').classList.add('hidden');
       $('view-obra').classList.add('hidden');
+      $('view-facturas').classList.add('hidden');
       $('view-auth').classList.remove('hidden');
     }
   }
@@ -1228,6 +1464,15 @@
     $('btn-export-csv').addEventListener('click', exportCSV);
 
     $('btn-fac-qr').addEventListener('click', () => openFacturaModal('qr'));
+    $('btn-fac-ia').addEventListener('click', () => openFacturaModal('ia'));
+    $('btn-fac-lista').addEventListener('click', () => openFacturasList(state.currentObraId));
+    $('btn-ver-facturas').addEventListener('click', () => openFacturasList(null));
+    $('lf-obra').addEventListener('change', (e) => { state.lfObra = e.target.value; renderFacturasList(); });
+    $('lf-buscar').addEventListener('input', renderFacturasList);
+    $('btn-lf-volver').addEventListener('click', () => {
+      if (state.lfVolverA === 'obra' && state.currentObraId) renderObraDetail();
+      else { state.currentObraId = null; renderHome(); }
+    });
     $('btn-fac-foto').addEventListener('click', () => openFacturaModal('foto'));
     $('btn-fac-add').addEventListener('click', () => openFacturaModal('manual'));
     $('btn-bol-add').addEventListener('click', () => openSimpleGastoModal('boletas', 'Agregar Boleta'));
@@ -1240,6 +1485,23 @@
   }
 
   bindGlobalEvents();
+
+  // APP INSTALABLE (PWA)
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+  }
+  let installEvt = null;
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault(); installEvt = e; $('btn-install').classList.remove('hidden');
+  });
+  $('btn-install').addEventListener('click', async () => {
+    if (!installEvt) return;
+    installEvt.prompt();
+    await installEvt.userChoice;
+    installEvt = null; $('btn-install').classList.add('hidden');
+  });
+  window.addEventListener('appinstalled', () => { $('btn-install').classList.add('hidden'); showToast('App instalada'); });
+
   sb.auth.getSession().then(({ data }) => handleSession(data.session));
   sb.auth.onAuthStateChange((_ev, session) => handleSession(session));
 })();

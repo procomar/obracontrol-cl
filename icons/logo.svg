@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4A90C2"/>
+      <stop offset="1" stop-color="#1F5F8F"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <!-- edificio -->
+  <rect x="120" y="190" width="150" height="210" rx="10" fill="#FFFFFF"/>
+  <rect x="285" y="250" width="105" height="150" rx="10" fill="#E3F0FA"/>
+  <g fill="#3B7FB3">
+    <rect x="145" y="215" width="34" height="30" rx="4"/><rect x="211" y="215" width="34" height="30" rx="4"/>
+    <rect x="145" y="265" width="34" height="30" rx="4"/><rect x="211" y="265" width="34" height="30" rx="4"/>
+    <rect x="145" y="315" width="34" height="30" rx="4"/><rect x="211" y="315" width="34" height="30" rx="4"/>
+    <rect x="305" y="275" width="26" height="26" rx="4"/><rect x="344" y="275" width="26" height="26" rx="4"/>
+    <rect x="305" y="320" width="26" height="26" rx="4"/><rect x="344" y="320" width="26" height="26" rx="4"/>
+  </g>
+  <!-- grúa -->
+  <rect x="95" y="400" width="322" height="14" rx="7" fill="#FEF3C7"/>
+  <path d="M310 110 L310 245" stroke="#FCD34D" stroke-width="12" stroke-linecap="round"/>
+  <path d="M250 120 L415 120" stroke="#FCD34D" stroke-width="12" stroke-linecap="round"/>
+  <path d="M395 120 L395 165" stroke="#FEF3C7" stroke-width="5"/>
+  <rect x="383" y="165" width="24" height="16" rx="3" fill="#FCD34D"/>
+  <!-- check de control -->
+  <circle cx="370" cy="372" r="62" fill="#22C55E" stroke="#FFFFFF" stroke-width="10"/>
+  <path d="M340 372 L362 394 L402 352" fill="none" stroke="#FFFFFF" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
