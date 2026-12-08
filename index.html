@@ -588,32 +588,35 @@
 
   // PARSEADOR DE TIMBRE SII (XML PDF417) Y QR
   function parseSIICode(raw) {
-    const out = { proveedor: '', rut: '', folio: '', fecha: '', tipo: 'afecta', total: 0 };
+    const out = { proveedor: '', rut: '', folio: '', fecha: '', tipo: 'afecta', total: 0, item: '', raw: raw || '' };
     if (!raw) return out;
-    const tag = (t) => {
-      const m = raw.match(new RegExp(`<${t}>([^<]+)</${t}>`, 'i'));
+    const txt = String(raw).replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+    // Solo la parte DD (antes del CAF), para no confundir con el RE del CAF
+    const dd = (txt.split(/<\s*CAF/i)[0]) || txt;
+    const tag = (t, src = dd) => {
+      const m = src.match(new RegExp(`<\\s*${t}(?:\\s[^>]*)?>\\s*([^<]*?)\\s*<\\s*/\\s*${t}\\s*>`, 'i'));
       return m ? m[1].trim() : '';
     };
-    const td = tag('TD');
-    const folio = tag('F');
-    const fe = tag('FE');
-    const mnt = tag('MNT');
-    const re = tag('RE'); // RUT del emisor (proveedor). RSR es el receptor (nosotros), no el proveedor.
-
+    const td = tag('TD'), folio = tag('F'), fe = tag('FE'), mnt = tag('MNT'), re = tag('RE') || tag('RE', txt);
     if (folio || mnt || re) {
-      out.folio = folio;
-      out.fecha = fe;
+      out.folio = folio.replace(/\D/g, '');
+      const mf = fe.match(/(\d{4})-(\d{2})-(\d{2})/) || fe.match(/(\d{2})[-/](\d{2})[-/](\d{4})/);
+      if (mf) out.fecha = mf[1].length === 4 ? `${mf[1]}-${mf[2]}-${mf[3]}` : `${mf[3]}-${mf[2]}-${mf[1]}`;
       out.total = parseCL(mnt);
       out.rut = re;
+      out.item = tag('IT1');
+      out.proveedor = tag('RS', txt); // razón social del emisor (viene en el CAF)
       out.tipo = td === '34' ? 'exenta' : 'afecta';
       return out;
     }
-    const mFolio = raw.match(/folio[=:]\s*(\d+)/i);
-    const mMonto = raw.match(/(?:monto|total|mnt)[=:]\s*(\d+)/i);
-    const mFecha = raw.match(/(\d{4}-\d{2}-\d{2})/);
+    const mFolio = txt.match(/folio[=:]\s*(\d+)/i);
+    const mMonto = txt.match(/(?:monto|total|mnt)[=:]\s*(\d+)/i);
+    const mFecha = txt.match(/(\d{4}-\d{2}-\d{2})/);
+    const mRut = txt.match(/(\d{7,8}-[\dkK])/);
     if (mFolio) out.folio = mFolio[1];
     if (mMonto) out.total = parseCL(mMonto[1]);
     if (mFecha) out.fecha = mFecha[1];
+    if (mRut) out.rut = mRut[1];
     return out;
   }
 
@@ -1091,6 +1094,7 @@
             <button type="button" id="btn-stop-scan" class="btn btn-danger btn-sm">Detener cámara</button>
           </div>
         </div>
+        <div id="scan-raw" class="hidden" style="font-size:.8rem; color:var(--muted);"></div>
         <img id="f-preview" class="foto-preview hidden" />
         <div class="grid-2">
           <div><label>Fecha</label><input id="f-fecha" type="date" value="${todayISO()}" /></div>
@@ -1151,6 +1155,9 @@
       }
       const box = $('ia-box');
       const save = $('m-save');
+      if (!isPDF(selectedFile)) {
+        try { const t = await decodeFromPhoto(selectedFile); if (t) applyScanResult(t, true); } catch {}
+      }
       box.textContent = '🤖 Leyendo la factura con IA...';
       save.disabled = true;
       try {
@@ -1186,22 +1193,31 @@
     $('f-file').addEventListener('change', onFile);
     $('f-cam').addEventListener('change', onFile);
 
-    const applyScanResult = (text) => {
+    const applyScanResult = (text, silencioso = false) => {
       const parsed = parseSIICode(text);
       if (parsed.rut) {
         $('f-rut').value = parsed.rut;
-        if (!$('f-prov').value.trim()) $('f-prov').value = 'RUT ' + parsed.rut;
+        const normRut = (r) => String(r || '').replace(/[^\dkK]/g, '').toUpperCase();
+        const previa = state.allMovs.facturas.find(f => normRut(f.rut_proveedor) === normRut(parsed.rut) && f.proveedor && !/^RUT /.test(f.proveedor));
+        if (parsed.proveedor) $('f-prov').value = parsed.proveedor;
+        else if (previa) $('f-prov').value = previa.proveedor;
+        else if (!$('f-prov').value.trim()) $('f-prov').value = 'RUT ' + parsed.rut;
       }
       if (parsed.folio) $('f-folio').value = parsed.folio;
       if (parsed.fecha) $('f-fecha').value = parsed.fecha;
       $('f-tipo').value = parsed.tipo;
+      if (parsed.item && !$('f-desc').value.trim()) $('f-desc').value = parsed.item.slice(0, 120);
       if (parsed.total > 0) {
         $('f-total').value = fmtInputCL(parsed.total);
         syncFromTotal(parsed.total);
       }
       stopScanner();
       $('scan-wrap').classList.add('hidden');
-      showToast('Código leído y campos rellenados');
+      const leidos = [parsed.proveedor && 'proveedor', parsed.rut && 'RUT', parsed.folio && 'folio', parsed.fecha && 'fecha', parsed.total && 'total', parsed.item && 'detalle'].filter(Boolean);
+      $('scan-raw').innerHTML = `<details><summary>Timbre leído: ${leidos.join(', ') || 'sin datos reconocibles'}</summary><pre style="white-space:pre-wrap; word-break:break-all; font-size:.7rem; max-height:160px; overflow:auto;">${esc(parsed.raw.slice(0, 1500))}</pre></details>`;
+      $('scan-raw').classList.remove('hidden');
+      if (!silencioso) showToast('Timbre leído: ' + (leidos.join(', ') || 'sin datos'));
+      return leidos.length;
     };
 
     const zxHints = () => {
