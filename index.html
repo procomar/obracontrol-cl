@@ -1100,6 +1100,7 @@
           <div><label>Proveedor</label><input id="f-prov" placeholder="Ej: Sodimac / Ferretería..." /></div>
           <div><label>RUT Proveedor</label><input id="f-rut" placeholder="Ej: 76.123.456-7" /></div>
         </div>
+        <div><label>Detalle del material</label><input id="f-desc" maxlength="120" placeholder="Ej: cemento, fierro 8 mm, cerámica piso..." /></div>
         <div id="f-detalle" class="hidden"></div>
         <div>
           <label>Tipo de Factura</label>
@@ -1169,6 +1170,9 @@
           } else syncFromTotal(total);
         } else if (neto) { $('f-neto').value = fmtInputCL(neto); syncFromNeto(neto); }
         iaDetalle = Array.isArray(d.detalle) ? d.detalle : [];
+        if (iaDetalle.length && !$('f-desc').value.trim()) {
+          $('f-desc').value = iaDetalle.map(it => it.descripcion).filter(Boolean).join(', ').slice(0, 120);
+        }
         if (iaDetalle.length) {
           $('f-detalle').innerHTML = `<label>Detalle leído (${iaDetalle.length} ítems)</label>` + iaDetalle.map(it =>
             `<div class="abono-row"><span>${esc(it.cantidad ? it.cantidad + ' × ' : '')}${esc(it.descripcion)}</span><strong>${fmtCL(it.total)}</strong></div>`).join('');
@@ -1318,8 +1322,9 @@
           obra_id: state.currentObraId, fecha: $('f-fecha').value, folio: $('f-folio').value.trim(),
           proveedor, tipo, monto_neto: neto, iva, monto_total: total || neto + iva, foto_url
         };
-        if (facturasTiene('rut_proveedor')) row.rut_proveedor = $('f-rut').value.trim();
-        if (facturasTiene('detalle')) row.detalle = iaDetalle;
+        row.rut_proveedor = $('f-rut').value.trim();
+        row.descripcion = $('f-desc').value.trim();
+        row.detalle = iaDetalle;
         const { error } = await sb.from('facturas').insert(row);
         if (error) throw error;
         closeModal();
@@ -1534,6 +1539,7 @@
         ${thumbHTML(f.foto_url)}
         <div class="item-main">
           <div class="item-title">${esc(f.proveedor)} ${f.folio ? `<span style="color:var(--muted); font-weight:500;">(Folio ${esc(f.folio)})</span>` : ''}</div>
+          ${f.descripcion ? `<div class="item-sub" style="color:var(--text);">🧱 ${esc(f.descripcion)}</div>` : ''}
           <div class="item-sub">${f.fecha} · ${esc(nombreObra(f.obra_id))} · 📍 ${esc(lugarObra(f.obra_id))} · ${f.tipo === 'afecta' ? 'Afecta' : 'Exenta'}</div>
         </div>
         <div class="item-right">
@@ -1578,6 +1584,7 @@
         <div class="det-grid">
           <div><span>Proveedor</span>${esc(f.proveedor)}</div>
           <div><span>RUT</span>${esc(f.rut_proveedor || '—')}</div>
+          <div><span>Detalle del material</span>${esc(f.descripcion || '—')}</div>
           <div><span>Folio</span>${esc(f.folio || '—')}</div>
           <div><span>Fecha</span>${f.fecha || '—'}</div>
           <div><span>Obra</span>${esc(obra ? obra.nombre : 'Sin obra')}</div>
