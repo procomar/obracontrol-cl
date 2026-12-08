@@ -2,7 +2,7 @@
 // Requiere la variable de entorno GEMINI_API_KEY en Vercel.
 const SUPABASE_URL = 'https://qezgltwpgsghoixxepks.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_XdVgRqBqvn-KUdgsrV3ZSw_ICRyApZA';
-const MODELS = [process.env.GEMINI_MODEL, 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-flash-lite-latest', 'gemini-flash-latest'].filter(Boolean);
+const MODELS = [process.env.GEMINI_MODEL, 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-flash-lite-latest', 'gemini-flash-latest', 'gemini-2.5-flash-lite'].filter(Boolean);
 
 module.exports = async (req, res) => {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método no permitido' });
@@ -64,19 +64,27 @@ Si un dato no aparece, usa "" o 0.`;
       contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: mimeType, data } }] }],
       generationConfig: { responseMimeType: 'application/json', responseSchema: schema, temperature: 0 }
     });
-    let j = null, lastErr = 'Error de la IA';
+    let j = null, lastErr = 'Error de la IA', saturado = false;
+    const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+    outer:
     for (const model of MODELS) {
-      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-        body: reqBody
-      });
-      const jj = await r.json().catch(() => ({}));
-      if (r.ok) { j = jj; break; }
-      lastErr = jj?.error?.message || `Error de la IA (${r.status})`;
-      // Si el modelo no existe o no está disponible, probar el siguiente; otros errores se informan
-      if (!(r.status === 404 || /not (found|available|supported)|no longer available/i.test(lastErr))) break;
+      for (let intento = 0; intento < 2; intento++) {
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+          body: reqBody
+        });
+        const jj = await r.json().catch(() => ({}));
+        if (r.ok) { j = jj; break outer; }
+        lastErr = jj?.error?.message || `Error de la IA (${r.status})`;
+        const ocupado = r.status === 503 || r.status === 429 || r.status >= 500 || /high demand|overloaded|unavailable|try again/i.test(lastErr);
+        const noExiste = r.status === 404 || /not (found|available|supported)|no longer available/i.test(lastErr);
+        if (ocupado) { saturado = true; if (intento === 0) { await sleep(1200); continue; } break; }
+        if (noExiste) break;
+        break outer; // otro error (clave, imagen, etc.): informar
+      }
     }
+    if (!j && saturado) lastErr = 'La IA de Google está saturada en este momento. Prueba de nuevo en un minuto';
     if (!j) return res.status(502).json({ error: lastErr });
     const text = j?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '{}';
     return res.status(200).json(JSON.parse(text));
