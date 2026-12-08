@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0b0b14">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<title>El Tesoro del Jefazo</title>
+<style>
+  html,body{margin:0;height:100%;background:#0b0b14;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;font-family:monospace}
+  #wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
+  canvas{image-rendering:pixelated;image-rendering:crisp-edges;background:#000}
+  .btn{position:fixed;display:flex;align-items:center;justify-content:center;color:#fff;font:bold 22px monospace;
+       background:rgba(255,255,255,.14);border:2px solid rgba(255,255,255,.35);border-radius:16px;touch-action:none;z-index:5}
+  .btn.on{background:rgba(255,200,0,.4)}
+  #bL{left:14px;bottom:18px;width:70px;height:70px}
+  #bR{left:96px;bottom:18px;width:70px;height:70px}
+  #bU{left:55px;bottom:100px;width:70px;height:52px}
+  #bD{left:178px;bottom:18px;width:58px;height:70px}
+  #bJ{right:18px;bottom:22px;width:110px;height:110px;border-radius:55px;font-size:17px}
+  #top{position:fixed;top:8px;right:10px;z-index:6;display:flex;gap:8px}
+  #top div{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.35);color:#fff;border-radius:10px;padding:6px 10px;font:bold 15px monospace}
+  #rot{position:fixed;left:0;right:0;top:6px;text-align:center;color:#ffd23f;font:12px monospace;z-index:4;display:none}
+  @media (orientation:portrait){#rot{display:block}}
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="c" width="320" height="208"></canvas></div>
+<div id="rot">Gira el celular para jugar mejor ↻</div>
+<div id="top"><div id="bP">II</div><div id="bM">♪</div></div>
+<div class="btn" id="bL">◀</div><div class="btn" id="bR">▶</div>
+<div class="btn" id="bU">▲</div><div class="btn" id="bD">▼</div>
+<div class="btn" id="bJ">SALTAR</div>
+<script>
+(() => {
+const T = 16, W = 20, H = 12, HUD = 16, RW = W * T, RH = H * T;
+const cv = document.getElementById('c'), cx = cv.getContext('2d');
+cx.imageSmoothingEnabled = false;
+
+// ---------- SALAS (20x12) ----------
+// # muro  H escalera  ~ cinta  = piso intermitente  L láser  R/B puertas  r/b llaves
+// S espada  T antorcha  G joya  E calavera  P araña  Z serpiente  X tesoro
+const ROOMS = {
+ '0,0': { name:'Cámara del Rey', map:[
+  "####################",
+  "#..................#",
+  "#..................#",
+  "#..................#",
+  "#..................#",
+  "#..................#",
+  "#..................#",
+  "#...........#......#",
+  "#...........R.......",
+  "#...........R.......",
+  "#..G..b..Z..R.......",
+  "####################"]},
+ '0,1': { name:'Entrada', map:[
+  "####################",
+  "#..................#",
+  "#..................#",
+  "#.G..............G.#",
+  "#H####......#####H##",
+  "#H................H#",
+  "#H................H#",
+  "#H................H#",
+  ".H................H.",
+  ".H................H.",
+  ".H................H.",
+  "#########H##########"]},
+ '0,2': { name:'Sala de la Llave', map:[
+  "####################",
+  "#..................#",
+  "#..................#",
+  "#..................#",
+  "#...........r......#",
+  "#........#######H..#",
+  "#...............H..#",
+  "#...............H..#",
+  "................H..#",
+  "................H..#",
+  "....S.....E.....H..#",
+  "####################"]},
+ '1,0': { name:'Puerta del Tesoro', map:[
+  "####################",
+  "#..................#",
+  "#..................#",
+  "#..................#",
+  "#..................#",
+  "#..................#",
+  "#..................#",
+  "#.......#..........#",
+  "#.......B...........",
+  "#.......B...........",
+  "#..X....B.....E.....",
+  "####################"]},
+ '1,1': { name:'Sala de Máquinas', map:[
+  "#########H##########",
+  "#........H.........#",
+  "#........H.........#",
+  "#.T......H.......G.#",
+  "#~~~~~~##H##====####",
+  "#........H.........#",
+  "#........H.........#",
+  "#........H.........#",
+  ".....L...H....L.....",
+  ".....L...H....L.....",
+  ".....L...H....L.....",
+  "####################"]},
+ '1,2': { name:'Cueva Oscura', dark:true, map:[
+  "####################",
+  "#..................#",
+  "#..................#",
+  "#..................#",
+  "#..................#",
+  "#..................#",
+  "#.............G....#",
+  "#..........#####...#",
+  "...................#",
+  "...................#",
+  "......P....S...G...#",
+  "####################"]},
+};
+
+let rooms, room, rkey, P, ents, items, score, lives, inv, state, visited, tick, best = 0, msg = '', msgT = 0;
+let entry = {x:0,y:0}, inv_t = 0, shake = 0;
+
+function init() {
+  rooms = {};
+  for (const k in ROOMS) rooms[k] = { name: ROOMS[k].name, dark: !!ROOMS[k].dark, g: ROOMS[k].map.map(r => r.split('')), ents: [] };
+  for (const k in rooms) {
+    const R = rooms[k];
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const c = R.g[y][x];
+      if (c === 'E') { R.ents.push({t:'E', x:x*T+2, y:y*T+4, w:12, h:12, vx:.45, alive:true}); R.g[y][x]='.'; }
+      if (c === 'P') { R.ents.push({t:'P', x:x*T+2, y0:y*T+4, y:y*T+4, w:12, h:10, ph:0, alive:true}); R.g[y][x]='.'; }
+      if (c === 'Z') { R.ents.push({t:'Z', x:x*T+3, y:y*T+9, w:10, h:7, alive:true}); R.g[y][x]='.'; }
+    }
+  }
+  score = 0; lives = 5; inv = {r:0, b:0, S:0, T:0}; visited = {};
+  P = {x:5*T+3, y:10*T+2, w:10, h:14, vx:0, vy:0, on:false, climb:false, jump:false, face:1, fallY:null, anim:0};
+  enter('0,1'); tick = 0; inv_t = 0;
+}
+function enter(k) { rkey = k; room = rooms[k]; visited[k] = 1; entry = {x:P.x, y:P.y, climb:P.climb}; }
+
+// ---------- TILES ----------
+const laserOn = () => (tick % 180) < 95;
+const blinkOn = () => (tick % 160) < 100;
+function tile(x, y) {
+  if (y >= 0 && y < H && x >= 0 && x < W) return room.g[y][x];
+  const [ry, rx] = rkey.split(',').map(Number);
+  const dy = y < 0 ? -1 : y >= H ? 1 : 0, dx = x < 0 ? -1 : x >= W ? 1 : 0;
+  const n = rooms[(ry + dy) + ',' + (rx + dx)];
+  if (!n || (dx && dy)) return '.';
+  return n.g[y - dy * H][x - dx * W] || '.';
+}
+function solidAt(tx, ty) {
+  const c = tile(tx, ty);
+  if (c === '#' || c === '~') return true;
+  if (c === '=') return blinkOn();
+  if (c === 'R' || c === 'B') return true;
+  return false;
+}
+function ladderTop(tx, ty) { return tile(tx, ty) === 'H' && (tile(tx, ty - 1) !== 'H' || solidAt(tx - 1, ty) || solidAt(tx + 1, ty)); }
+
+// ---------- INPUT ----------
+const K = {l:0, r:0, u:0, d:0, j:0}; let jPressed = false;
+const keymap = {ArrowLeft:'l', ArrowRight:'r', ArrowUp:'u', ArrowDown:'d', ' ':'j', KeyA:'l', KeyD:'r', KeyW:'u', KeyS:'d'};
+addEventListener('keydown', e => { const k = keymap[e.key] || keymap[e.code]; if (k) { if (k==='j' && !K.j) jPressed = true; K[k]=1; e.preventDefault(); } anyTap(); if (e.key==='p') togglePause(); });
+addEventListener('keyup', e => { const k = keymap[e.key] || keymap[e.code]; if (k) K[k]=0; });
+function bindBtn(id, k) {
+  const el = document.getElementById(id); const ids = new Set();
+  const on = e => { e.preventDefault(); ids.add(e.pointerId); if (k==='j' && !K.j) jPressed = true; K[k]=1; el.classList.add('on'); anyTap(); try{el.setPointerCapture(e.pointerId);}catch(_){} };
+  const off = e => { ids.delete(e.pointerId); if (!ids.size) { K[k]=0; el.classList.remove('on'); } };
+  el.addEventListener('pointerdown', on); el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off); el.addEventListener('pointerleave', off);
+}
+bindBtn('bL','l'); bindBtn('bR','r'); bindBtn('bU','u'); bindBtn('bD','d'); bindBtn('bJ','j');
+cv.addEventListener('pointerdown', () => { anyTap(); if (state!=='play') jPressed = true; });
+document.getElementById('bP').addEventListener('pointerdown', e => { e.preventDefault(); togglePause(); });
+document.getElementById('bM').addEventListener('pointerdown', e => { e.preventDefault(); muted = !muted; e.target.textContent = muted ? '×' : '♪'; });
+function togglePause() { if (state==='play') state='pause'; else if (state==='pause') state='play'; }
+
+// ---------- SONIDO ----------
+let ac = null, muted = false;
+function anyTap() { if (!ac) { try { ac = new (window.AudioContext||window.webkitAudioContext)(); } catch(_){} } else if (ac.state==='suspended') ac.resume(); }
+function beep(f, d = .08, type = 'square', f2 = null, vol = .06) {
+  if (!ac || muted) return; const o = ac.createOscillator(), g = ac.createGain(); const t = ac.currentTime;
+  o.type = type; o.frequency.setValueAtTime(f, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + d);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + d); o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + d);
+}
+const sfx = {
+  jump: () => beep(300, .12, 'square', 600),
+  pick: () => { beep(880, .06); setTimeout(() => beep(1320, .08), 60); },
+  door: () => beep(150, .25, 'sawtooth', 80, .08),
+  die: () => beep(500, .6, 'sawtooth', 60, .08),
+  kill: () => beep(200, .15, 'square', 900),
+  win: () => [523,659,784,1046].forEach((f,i) => setTimeout(() => beep(f,.18), i*150)),
+};
+
+// ---------- LÓGICA ----------
+function overlapTiles(x, y, w, h, fn) {
+  for (let ty = Math.floor(y / T); ty <= Math.floor((Math.ceil(y + h) - 1) / T); ty++)
+    for (let tx = Math.floor(x / T); tx <= Math.floor((Math.ceil(x + w) - 1) / T); tx++) fn(tx, ty);
+}
+function die(why) {
+  if (inv_t > 0 || state !== 'play') return;
+  sfx.die(); lives--; shake = 12; msg = why; msgT = 90;
+  if (lives <= 0) { state = 'over'; best = Math.max(best, score); return; }
+  state = 'dead'; deadT = 60;
+}
+let deadT = 0;
+function respawn() {
+  P.x = entry.x; P.y = entry.y; P.vx = P.vy = 0; P.climb = !!entry.climb; P.jump = false; P.fallY = null; inv_t = 90; state = 'play';
+}
+
+function update() {
+  tick++;
+  if (msgT > 0) msgT--;
+  if (shake > 0) shake--;
+  if (state === 'title' || state === 'over' || state === 'win') { if (jPressed) { jPressed = false; init(); state = 'play'; } return; }
+  if (state === 'pause') { jPressed = false; return; }
+  if (state === 'dead') { if (--deadT <= 0) respawn(); return; }
+  if (inv_t > 0) inv_t--;
+
+  const cxp = P.x + P.w / 2, ctx_ = Math.floor(cxp / T), midY = Math.floor((P.y + P.h / 2) / T), footY = Math.floor((P.y + P.h) / T);
+  const onLadder = tile(ctx_, midY) === 'H' || tile(ctx_, Math.floor((P.y + P.h - 1) / T)) === 'H';
+  const ladderBelow = tile(ctx_, footY) === 'H';
+
+  // entrar a escalera
+  if (!P.climb && !P.jump) {
+    if ((K.u && onLadder) || (K.d && (ladderBelow || onLadder) && P.on)) {
+      P.climb = true; P.x = ctx_ * T + (T - P.w) / 2; P.vx = 0; P.vy = 0;
+    }
+  }
+  if (P.climb) {
+    P.vx = 0; P.vy = 0;
+    if (K.u) P.y -= 1.1; if (K.d) P.y += 1.1;
+    P.anim += (K.u || K.d) ? .2 : 0;
+    const stillLadder = tile(ctx_, Math.floor((P.y + P.h / 2) / T)) === 'H' || tile(ctx_, Math.floor((P.y + P.h - 1) / T)) === 'H';
+    // pisar suelo al bajar
+    if (K.d && solidAt(ctx_, Math.floor((P.y + P.h) / T)) && tile(ctx_, Math.floor((P.y + P.h) / T)) !== 'H') { P.y = Math.floor((P.y + P.h) / T) * T - P.h; P.climb = false; }
+    if (!stillLadder) {
+      // salió por arriba: pararse sobre la escalera
+      if (K.u) { P.y = Math.floor((P.y + P.h) / T) * T - P.h; }
+      P.climb = false;
+    }
+    if (P.climb && (K.l || K.r) && !K.u && !K.d) {
+      const fb = Math.round((P.y + P.h) / T), dir = K.r ? 1 : -1, side = Math.floor((cxp + dir * 10) / T);
+      if (Math.abs((P.y + P.h) - fb * T) < 7 && (solidAt(side, fb) || solidAt(ctx_ + dir, fb)) && !solidAt(side, fb - 1)) { P.y = fb * T - P.h; P.climb = false; P.on = true; }
+    }
+  } else {
+    if (P.on && !P.jump) {
+      P.vx = (K.r ? 1.3 : 0) - (K.l ? 1.3 : 0);
+      if (P.vx) P.face = P.vx > 0 ? 1 : -1;
+      if (jPressed) { P.vy = -3.6; P.jump = true; P.on = false; P.vx *= 1.25; sfx.jump(); }
+    }
+    P.vy = Math.min(P.vy + .25, 4);
+  }
+  jPressed = false;
+
+  // cinta transportadora
+  let push = 0;
+  if (P.on && !P.climb) overlapTiles(P.x, P.y + P.h, P.w, 1, (tx, ty) => { if (tile(tx, ty) === '~') push = -.6; });
+
+  if (!P.climb) {
+    // mover X
+    P.x += P.vx + push;
+    overlapTiles(P.x, P.y, P.w, P.h, (tx, ty) => {
+      if (solidAt(tx, ty)) {
+        const c = tile(tx, ty);
+        if ((c === 'R' && inv.r) || (c === 'B' && inv.b)) { openDoor(c); return; }
+        if (P.vx + push > 0) P.x = tx * T - P.w; else if (P.vx + push < 0) P.x = tx * T + T;
+      }
+    });
+    // mover Y
+    const prevBottom = P.y + P.h;
+    P.y += P.vy; const wasOn = P.on; P.on = false;
+    overlapTiles(P.x, P.y, P.w, P.h, (tx, ty) => {
+      if (solidAt(tx, ty)) {
+        if (P.vy > 0) { P.y = ty * T - P.h; landed(); }
+        else if (P.vy < 0) { P.y = ty * T + T; P.vy = 0; }
+      } else if (P.vy >= 0 && ladderTop(tx, ty) && prevBottom <= ty * T + .01 && !(K.d)) {
+        P.y = ty * T - P.h; landed();
+      }
+    });
+    if (!P.on && wasOn && P.fallY === null) P.fallY = P.y;
+    if (P.vy < 0 && P.jump) P.fallY = null;
+    if (!P.on && P.vy >= 0 && P.fallY === null) P.fallY = P.y;
+    if (P.vx || push) P.anim += .2;
+  } else { P.fallY = null; P.on = false; }
+
+  // transiciones de sala
+  const [ry, rx] = rkey.split(',').map(Number);
+  let nk = null;
+  if (P.x + P.w / 2 < 0) { nk = ry + ',' + (rx - 1); P.x += RW; }
+  else if (P.x + P.w / 2 > RW) { nk = ry + ',' + (rx + 1); P.x -= RW; }
+  else if (P.y + P.h / 2 > RH) { nk = (ry + 1) + ',' + rx; P.y -= RH; if (P.fallY !== null) P.fallY -= RH; }
+  else if (P.y + P.h / 2 < 0) { nk = (ry - 1) + ',' + rx; P.y += RH; }
+  if (nk) { if (rooms[nk]) enter(nk); else { P.x = Math.max(0, Math.min(RW - P.w, P.x)); } }
+
+  // ítems y peligros
+  overlapTiles(P.x + 1, P.y + 1, P.w - 2, P.h - 2, (tx, ty) => {
+    const c = tile(tx, ty);
+    if ('rbST'.includes(c) && c) { inv[c]++; room.g[ty][tx] = '.'; sfx.pick(); score += 100; msg = {r:'¡Llave roja!', b:'¡Llave azul!', S:'¡Espada! Elimina un enemigo', T:'¡Antorcha! Ilumina la cueva'}[c]; msgT = 90; }
+    if (c === 'G') { room.g[ty][tx] = '.'; score += 250; sfx.pick(); }
+    if (c === 'L' && laserOn()) die('¡Te quemó el láser!');
+    if (c === 'X') { score += 5000; best = Math.max(best, score); state = 'win'; sfx.win(); }
+  });
+
+  // enemigos
+  for (const e of room.ents) {
+    if (!e.alive) continue;
+    if (e.t === 'E') {
+      e.x += e.vx; e.rot = (e.rot || 0) + e.vx * .15;
+      const ahead = e.vx > 0 ? e.x + e.w : e.x - 1, fy = Math.floor((e.y + e.h) / T);
+      if (solidAt(Math.floor(ahead / T), Math.floor((e.y + 4) / T)) || !solidAt(Math.floor(ahead / T), fy) || ahead < 0 || ahead > RW) e.vx *= -1;
+    }
+    if (e.t === 'P') { e.ph += .07; e.y = e.y0 - Math.abs(Math.sin(e.ph)) * 26; }
+    if (state === 'play' && P.x < e.x + e.w && P.x + P.w > e.x && P.y < e.y + e.h && P.y + P.h > e.y) {
+      if (inv.S > 0) { inv.S--; e.alive = false; score += 500; sfx.kill(); msg = '¡Enemigo eliminado!'; msgT = 60; }
+      else die({E:'¡Te atropelló una calavera!', P:'¡Te picó la araña!', Z:'¡Te mordió la serpiente!'}[e.t]);
+    }
+  }
+}
+function landed() {
+  if (P.fallY !== null && P.y - P.fallY > 66) { P.fallY = null; P.vy = 0; P.on = true; P.jump = false; die('¡Caída muy alta!'); return; }
+  P.vy = 0; P.on = true; P.jump = false; P.fallY = null;
+}
+function openDoor(c) {
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (room.g[y][x] === c) room.g[y][x] = '.';
+  inv[c === 'R' ? 'r' : 'b']--; sfx.door(); score += 300; msg = 'Puerta abierta'; msgT = 60;
+}
+
+// ---------- DIBUJO ----------
+const COL = { wall1:'#b5402a', wall2:'#7a2614', mortar:'#3a1208', ladder:'#c98a3a', conv:'#7c7c8c', blink:'#3fd0e0', laser:'#ff2a3a' };
+function rect(x, y, w, h, c) { cx.fillStyle = c; cx.fillRect(Math.round(x), Math.round(y), w, h); }
+function drawTile(c, x, y) {
+  const px = x * T, py = y * T + HUD;
+  if (c === '#') { rect(px, py, T, T, COL.wall1); rect(px, py + 7, T, 1, COL.mortar); rect(px, py + 15, T, 1, COL.mortar);
+    const o = (y % 2) ? 4 : 12; rect(px + o, py, 1, 7, COL.mortar); rect(px + ((o + 8) % 16), py + 8, 1, 7, COL.mortar); rect(px, py, T, 1, '#d8664a'); }
+  else if (c === 'H') { rect(px + 3, py, 2, T, COL.ladder); rect(px + 11, py, 2, T, COL.ladder); for (let i = 2; i < T; i += 5) rect(px + 3, py + i, 10, 2, COL.ladder); }
+  else if (c === '~') { rect(px, py, T, T, '#4a4a5a'); rect(px, py, T, 3, COL.conv); const s = (tick >> 2) % 6; for (let i = -6; i < T; i += 6) rect(px + ((i + 6 - s) % 18), py + 5, 3, 3, '#ffd23f'); }
+  else if (c === '=') { if (blinkOn()) { rect(px, py, T, 6, COL.blink); rect(px, py + 6, T, 2, '#1a7f8c'); } else { rect(px, py, T, 1, 'rgba(63,208,224,.25)'); } }
+  else if (c === 'L') { if (laserOn()) { rect(px + 6, py, 4, T, COL.laser); rect(px + 7, py, 2, T, '#ffd0d0'); } else rect(px + 7, py, 2, T, 'rgba(255,42,58,.18)'); if (tile(x, y - 1) !== 'L') rect(px + 3, py - 3, 10, 4, '#999'); }
+  else if (c === 'R' || c === 'B') { const k = c === 'R' ? '#e0303a' : '#3a7ce0'; rect(px + 2, py, 12, T, k); rect(px + 4, py, 2, T, 'rgba(0,0,0,.3)'); rect(px + 10, py, 2, T, 'rgba(0,0,0,.3)'); }
+  else if (c === 'r' || c === 'b') drawKey(px + 2, py + 5, c === 'r' ? '#ff4040' : '#4a90ff');
+  else if (c === 'G') drawGem(px + 4, py + 4);
+  else if (c === 'S') drawSword(px + 2, py + 2);
+  else if (c === 'T') drawTorch(px + 5, py + 1);
+  else if (c === 'X') { rect(px - 4, py + 4, 22, 12, '#a0681c'); rect(px - 4, py + 4, 22, 3, '#ffd23f'); rect(px + 5, py + 8, 4, 4, '#ffd23f'); if ((tick >> 3) % 2) rect(px + 14, py + 1, 2, 2, '#fff'); }
+}
+function drawKey(x, y, c) { rect(x, y, 5, 5, c); rect(x + 1, y + 1, 3, 3, '#000'); rect(x + 5, y + 2, 7, 2, c); rect(x + 9, y + 4, 2, 2, c); rect(x + 11, y + 4, 1, 3, c); }
+function drawGem(x, y) { const c = (tick >> 4) % 2 ? '#3ff0ff' : '#2ab8e0'; rect(x + 3, y, 2, 1, c); rect(x + 1, y + 1, 6, 2, c); rect(x, y + 3, 8, 2, c); rect(x + 1, y + 5, 6, 1, c); rect(x + 3, y + 6, 2, 1, c); rect(x + 2, y + 2, 1, 1, '#fff'); }
+function drawSword(x, y) { rect(x + 5, y, 2, 8, '#e0e0f0'); rect(x + 2, y + 8, 8, 2, '#ffd23f'); rect(x + 5, y + 10, 2, 3, '#8a4a1c'); }
+function drawTorch(x, y) { rect(x + 2, y + 6, 2, 8, '#8a4a1c'); const f = (tick >> 2) % 2; rect(x + 1, y + 2 + f, 4, 4, '#ff8a00'); rect(x + 2, y + f, 2, 3, '#ffd23f'); }
+function drawPlayer(x, y) {
+  if (inv_t > 0 && (tick >> 2) % 2) return;
+  const f = P.face, fr = Math.floor(P.anim) % 2;
+  y += HUD;
+  rect(x + 1, y, 8, 3, '#ffd23f'); rect(x - 1 + (f > 0 ? 2 : 0), y + 2, 10, 1, '#ffd23f');       // casco
+  rect(x + 2, y + 3, 6, 3, '#f0b98a'); rect(x + (f > 0 ? 6 : 3), y + 4, 1, 1, '#000');           // cara
+  rect(x + 1, y + 6, 8, 4, '#ff7a1a'); rect(x + 1, y + 8, 8, 1, '#f0f0f0');                       // chaleco
+  if (P.climb) { rect(x - 1, y + 5 + fr * 2, 2, 3, '#f0b98a'); rect(x + 9, y + 7 - fr * 2, 2, 3, '#f0b98a'); }
+  else { rect(x + (f > 0 ? 8 : 0), y + 7, 2, 3, '#f0b98a'); }
+  rect(x + 2, y + 10, 6, 2, '#2a4ad0');                                                          // pantalón
+  if (!P.on && !P.climb) { rect(x + 1, y + 12, 3, 2, '#2a4ad0'); rect(x + 6, y + 11, 3, 2, '#2a4ad0'); }
+  else if (fr && (P.vx || P.climb)) { rect(x + 1, y + 12, 3, 2, '#2a4ad0'); rect(x + 6, y + 12, 3, 2, '#5a3a1a'); }
+  else { rect(x + 2, y + 12, 2, 2, '#2a4ad0'); rect(x + 6, y + 12, 2, 2, '#2a4ad0'); }
+}
+function drawEnemy(e) {
+  const x = e.x, y = e.y + HUD;
+  if (e.t === 'E') { const b = Math.floor(e.rot || 0) % 2; rect(x + 1, y, 10, 9, '#f0f0e0'); rect(x + 3, y + 9, 6, 3, '#f0f0e0'); rect(x + 2 + b, y + 3, 3, 3, '#000'); rect(x + 7 - b, y + 3, 3, 3, '#000'); rect(x + 5, y + 7, 2, 2, '#000'); rect(x + 4, y + 10, 1, 2, '#000'); rect(x + 7, y + 10, 1, 2, '#000'); }
+  if (e.t === 'P') { rect(x + 6, e.y0 + HUD - 30, 1, y - (e.y0 + HUD - 30), 'rgba(255,255,255,.4)'); rect(x + 2, y + 2, 8, 6, '#8a2ad0'); rect(x + 4, y + 3, 1, 1, '#ff0'); rect(x + 7, y + 3, 1, 1, '#ff0'); const l = (tick >> 3) % 2; for (let i = 0; i < 3; i++) { rect(x, y + 2 + i * 2 + l, 2, 1, '#8a2ad0'); rect(x + 10, y + 2 + i * 2 + (1 - l), 2, 1, '#8a2ad0'); } }
+  if (e.t === 'Z') { const s = (tick >> 4) % 2; rect(x, y + 5, 12, 3, '#2ad04a'); rect(x + 8, y + 1 + s, 4, 4, '#2ad04a'); rect(x + 10, y + 2 + s, 1, 1, '#000'); if (s) rect(x + 12, y + 3, 2, 1, '#ff2a3a'); }
+}
+function drawHUD() {
+  rect(0, 0, 320, HUD, '#14142a'); rect(0, HUD - 1, 320, 1, '#ffd23f');
+  for (let i = 0; i < lives; i++) { rect(4 + i * 10, 4, 7, 3, '#ffd23f'); rect(3 + i * 10, 7, 9, 1, '#ffd23f'); rect(5 + i * 10, 8, 5, 3, '#f0b98a'); }
+  cx.fillStyle = '#fff'; cx.font = '8px monospace'; cx.textBaseline = 'top'; cx.fillText(String(score).padStart(6, '0'), 60, 4);
+  let ix = 110;
+  if (inv.r) { drawKey(ix, 5, '#ff4040'); ix += 16; } if (inv.b) { drawKey(ix, 5, '#4a90ff'); ix += 16; }
+  if (inv.S) { cx.save(); cx.translate(ix, 1); drawSword(0, 0); cx.restore(); ix += 14; }
+  if (inv.T) { cx.save(); cx.translate(ix, 0); drawTorch(0, 0); cx.restore(); ix += 12; }
+  cx.fillStyle = '#9aa'; cx.fillText(room.name, 172, 4);
+  // minimapa
+  for (const k in rooms) { const [yy, xx] = k.split(',').map(Number); rect(290 + xx * 9, 2 + yy * 6, 8, 5, k === rkey ? '#ffd23f' : visited[k] ? '#5a5a8a' : '#2a2a3a'); }
+}
+function center(txt, y, c = '#fff', size = 8) { cx.fillStyle = c; cx.font = size + 'px monospace'; cx.textAlign = 'center'; cx.fillText(txt, 160, y); cx.textAlign = 'left'; }
+function drawPyramid() { for (let i = 0; i < 8; i++) rect(160 - (i + 1) * 12, 60 + i * 10, (i + 1) * 24, 10, i % 2 ? '#b5402a' : '#d8664a'); rect(152, 120, 16, 20, '#000'); }
+
+function draw() {
+  cx.save();
+  if (shake) cx.translate((Math.random() - .5) * 4, (Math.random() - .5) * 4);
+  rect(0, 0, 320, 208, '#000');
+  if (state === 'title') {
+    drawPyramid(); cx.textBaseline = 'top';
+    center('EL TESORO DEL JEFAZO', 18, '#ffd23f', 14);
+    center('Recorre la pirámide, junta llaves y encuentra el tesoro', 40, '#9cf');
+    if ((tick >> 5) % 2) center('Toca para empezar', 150, '#fff', 10);
+    center('◀ ▶ caminar  ▲ ▼ escaleras  SALTAR', 172, '#aaa');
+    center('Cuidado con caer muy alto, lásers y calaveras', 184, '#aaa');
+    if (best) center('Récord: ' + best, 196, '#ffd23f');
+    cx.restore(); return;
+  }
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const c = room.g[y][x]; if (c !== '.') drawTile(c, x, y); }
+  for (const e of room.ents) if (e.alive) drawEnemy(e);
+  if (state !== 'dead' || (deadT >> 2) % 2) drawPlayer(P.x, P.y);
+  if (room.dark && !inv.T) {
+    const g = cx.createRadialGradient(P.x + 5, P.y + HUD + 7, 14, P.x + 5, P.y + HUD + 7, 46);
+    g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,1)'); cx.fillStyle = g; cx.fillRect(0, HUD, 320, 192);
+  }
+  drawHUD();
+  cx.textBaseline = 'top';
+  if (msgT > 0 && msg) { rect(60, 30, 200, 14, 'rgba(0,0,0,.7)'); center(msg, 33, '#ffd23f'); }
+  if (state === 'pause') { rect(0, HUD, 320, 192, 'rgba(0,0,0,.6)'); center('PAUSA', 100, '#fff', 14); }
+  if (state === 'over') { rect(0, HUD, 320, 192, 'rgba(0,0,0,.8)'); center('FIN DEL JUEGO', 80, '#ff4040', 16); center('Puntaje: ' + score, 108, '#fff', 10); center('Toca para jugar de nuevo', 140, '#ffd23f'); }
+  if (state === 'win') { rect(0, HUD, 320, 192, 'rgba(0,0,0,.8)'); center('¡LO LOGRASTE, JEFAZO!', 70, '#ffd23f', 14); center('Encontraste el tesoro', 96, '#9cf', 9); center('Puntaje: ' + score, 116, '#fff', 10); center('Toca para jugar de nuevo', 150, '#ffd23f'); }
+  cx.restore();
+}
+
+// ---------- ESCALA Y BUCLE ----------
+function fit() { const s = Math.min(innerWidth / 320, innerHeight / 208); cv.style.width = Math.floor(320 * s) + 'px'; cv.style.height = Math.floor(208 * s) + 'px'; }
+addEventListener('resize', fit); fit();
+init(); state = 'title';
+let last = performance.now(), acc = 0;
+function loop(now) { acc += Math.min(100, now - last); last = now; while (acc >= 1000 / 60) { update(); acc -= 1000 / 60; } draw(); requestAnimationFrame(loop); }
+requestAnimationFrame(loop);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
+</script>
+</body>
+</html>
