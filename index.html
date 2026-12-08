@@ -588,7 +588,7 @@
 
   // PARSEADOR DE TIMBRE SII (XML PDF417) Y QR
   function parseSIICode(raw) {
-    const out = { proveedor: '', folio: '', fecha: '', tipo: 'afecta', total: 0 };
+    const out = { proveedor: '', rut: '', folio: '', fecha: '', tipo: 'afecta', total: 0 };
     if (!raw) return out;
     const tag = (t) => {
       const m = raw.match(new RegExp(`<${t}>([^<]+)</${t}>`, 'i'));
@@ -598,13 +598,13 @@
     const folio = tag('F');
     const fe = tag('FE');
     const mnt = tag('MNT');
-    const rsr = tag('RSR') || tag('RE');
+    const re = tag('RE'); // RUT del emisor (proveedor). RSR es el receptor (nosotros), no el proveedor.
 
-    if (folio || mnt || rsr) {
+    if (folio || mnt || re) {
       out.folio = folio;
       out.fecha = fe;
       out.total = parseCL(mnt);
-      out.proveedor = rsr;
+      out.rut = re;
       out.tipo = td === '34' ? 'exenta' : 'afecta';
       return out;
     }
@@ -1082,8 +1082,14 @@
         <div id="f-pdf-name" class="hidden" style="font-size:.84rem; color:var(--muted);"></div>
         <div id="scan-wrap" class="hidden">
           <video id="scanner-video" playsinline muted></video>
-          <p id="scan-status" style="font-size:.8rem; color:var(--muted); margin-top:4px;">Apunta al código QR o Timbre Electrónico SII...</p>
-          <button type="button" id="btn-stop-scan" class="btn btn-danger btn-sm" style="margin-top:6px;">Detener cámara</button>
+          <p id="scan-status" style="font-size:.8rem; color:var(--muted); margin-top:4px;">Acerca la cámara al timbre (el código rectangular de abajo) hasta que llene el cuadro, con buena luz y sin brillo.</p>
+          <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:6px;">
+            <label class="btn btn-soft btn-sm" style="margin:0; cursor:pointer;">
+              📸 Mejor, sacar foto al timbre
+              <input id="scan-photo" type="file" accept="image/*" capture="environment" class="hidden" />
+            </label>
+            <button type="button" id="btn-stop-scan" class="btn btn-danger btn-sm">Detener cámara</button>
+          </div>
         </div>
         <img id="f-preview" class="foto-preview hidden" />
         <div class="grid-2">
@@ -1178,7 +1184,10 @@
 
     const applyScanResult = (text) => {
       const parsed = parseSIICode(text);
-      if (parsed.proveedor) $('f-prov').value = parsed.proveedor;
+      if (parsed.rut) {
+        $('f-rut').value = parsed.rut;
+        if (!$('f-prov').value.trim()) $('f-prov').value = 'RUT ' + parsed.rut;
+      }
       if (parsed.folio) $('f-folio').value = parsed.folio;
       if (parsed.fecha) $('f-fecha').value = parsed.fecha;
       $('f-tipo').value = parsed.tipo;
@@ -1191,40 +1200,103 @@
       showToast('Código leído y campos rellenados');
     };
 
+    const zxHints = () => {
+      const h = new Map();
+      h.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [ZXing.BarcodeFormat.PDF_417, ZXing.BarcodeFormat.QR_CODE]);
+      h.set(ZXing.DecodeHintType.TRY_HARDER, true);
+      return h;
+    };
+    const nativeDetector = async () => {
+      if (!('BarcodeDetector' in window)) return null;
+      try {
+        const fm = await BarcodeDetector.getSupportedFormats();
+        if (!fm.includes('pdf417')) return null;
+        return new BarcodeDetector({ formats: fm.includes('qr_code') ? ['pdf417', 'qr_code'] : ['pdf417'] });
+      } catch { return null; }
+    };
+
     const startScan = async () => {
       $('scan-wrap').classList.remove('hidden');
+      stopScanner();
+      const video = $('scanner-video');
       try {
-        const video = $('scanner-video');
-        if ('BarcodeDetector' in window) {
-          const detector = new BarcodeDetector({ formats: ['qr_code', 'pdf417'] });
-          const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-          state.scannerStream = stream;
-          video.srcObject = stream;
-          await video.play();
-          let active = true;
-          state.scannerStop = () => { active = false; };
-          const loop = async () => {
-            if (!active) return;
-            try {
-              const codes = await detector.detect(video);
-              if (codes.length) { applyScanResult(codes[0].rawValue); return; }
-            } catch {}
-            requestAnimationFrame(loop);
-          };
-          loop();
-        } else if (window.ZXing) {
-          const reader = new ZXing.BrowserMultiFormatReader();
-          state.scannerStop = () => reader.reset();
-          reader.decodeFromVideoDevice(null, video, (res) => {
-            if (res) applyScanResult(res.getText());
-          });
-        } else {
-          $('scan-status').textContent = 'Escáner no soportado en este navegador. Ingresa los datos manualmente o sube la foto.';
-        }
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 }, advanced: [{ focusMode: 'continuous' }] }
+        });
+        state.scannerStream = stream;
+        video.srcObject = stream;
+        await video.play();
+        let active = true;
+        state.scannerStop = () => { active = false; };
+        const det = await nativeDetector();
+        const zx = window.ZXing ? new ZXing.MultiFormatReader() : null;
+        if (zx) zx.setHints(zxHints());
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        if (!det && !zx) { $('scan-status').textContent = 'Este navegador no lee timbres. Usa "Leer con IA" o ingresa a mano.'; return; }
+        const loop = async () => {
+          if (!active) return;
+          try {
+            if (det) {
+              const codes = await det.detect(video);
+              if (codes.length) return applyScanResult(codes[0].rawValue);
+            }
+            if (zx && video.videoWidth) {
+              canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+              ctx.drawImage(video, 0, 0);
+              const src = new ZXing.HTMLCanvasElementLuminanceSource(canvas);
+              const res = zx.decode(new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(src)));
+              if (res) return applyScanResult(res.getText());
+            }
+          } catch {}
+          setTimeout(loop, 250);
+        };
+        loop();
       } catch (err) {
-        $('scan-status').textContent = 'No se pudo abrir la cámara: ' + err.message;
+        $('scan-status').textContent = 'No se pudo abrir la cámara: ' + err.message + '. Prueba con "sacar foto al timbre".';
       }
     };
+
+    // Leer el timbre desde una foto (más nítida que el video)
+    const decodeFromPhoto = async (file) => {
+      $('scan-status').textContent = '⏳ Leyendo timbre de la foto...';
+      const bmp = await createImageBitmap(file);
+      const det = await nativeDetector();
+      if (det) {
+        try { const c = await det.detect(bmp); if (c.length) return c[0].rawValue; } catch {}
+      }
+      if (!window.ZXing) return null;
+      const zx = new ZXing.MultiFormatReader(); zx.setHints(zxHints());
+      const canvas = document.createElement('canvas'); const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      for (const maxW of [2400, 1600, 1000]) {
+        for (const rot of [0, 90, -4, 4]) {
+          const sc = Math.min(1, maxW / Math.max(bmp.width, bmp.height));
+          const w = Math.round(bmp.width * sc), h = Math.round(bmp.height * sc);
+          const swap = rot === 90;
+          canvas.width = swap ? h : w; canvas.height = swap ? w : h;
+          ctx.save(); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.translate(canvas.width / 2, canvas.height / 2); ctx.rotate(rot * Math.PI / 180);
+          ctx.drawImage(bmp, -w / 2, -h / 2, w, h); ctx.restore();
+          for (const Bin of [ZXing.HybridBinarizer, ZXing.GlobalHistogramBinarizer]) {
+            try {
+              const r = zx.decode(new ZXing.BinaryBitmap(new Bin(new ZXing.HTMLCanvasElementLuminanceSource(canvas))));
+              if (r) return r.getText();
+            } catch {}
+          }
+        }
+      }
+      return null;
+    };
+    $('scan-photo').addEventListener('change', async (e) => {
+      const file = e.target.files[0]; if (!file) return;
+      stopScanner();
+      try {
+        const txt = await decodeFromPhoto(file);
+        if (txt) applyScanResult(txt);
+        else $('scan-status').textContent = '⚠️ No pude leer el timbre. Saca la foto más cerca, derecha y sin brillo, o usa "Leer con IA".';
+      } catch (err) { $('scan-status').textContent = '⚠️ ' + err.message; }
+      e.target.value = '';
+    });
 
     $('btn-start-scan').addEventListener('click', startScan);
     $('btn-stop-scan').addEventListener('click', () => { stopScanner(); $('scan-wrap').classList.add('hidden'); });
