@@ -602,8 +602,9 @@
     maes.forEach(m => { pagadoMae += abos.filter(a => a.maestro_id === m.id).reduce((s, a) => s + Number(a.monto || 0), 0); });
 
     // Mano de obra = tratos de maestros (comprometido) + subcontratos (neto), igual que en Gastos Totales
-    const manoObra = gastoMae + gastoSub;
-    const manoObraPagado = pagadoMae + pagadoSub;
+    const gastoLeyes = leyes.reduce((a, b) => a + Number(b.monto || 0), 0);
+    const manoObra = gastoMae + gastoSub + gastoLeyes;
+    const manoObraPagado = pagadoMae + pagadoSub + gastoLeyes;
     const manoObraSaldo = saldoMae + saldoSub;
     // Materiales: facturas (neto, IVA se recupera) + boletas
     const totFacConIva = facs.reduce((a, b) => a + Number(b.monto_total || 0), 0);
@@ -611,7 +612,6 @@
 
     const gastoPV  = pvs.reduce((a, b) => a + Number(b.monto || 0), 0);
 
-    const gastoLeyes = leyes.reduce((a, b) => a + Number(b.monto || 0), 0);
     const gastosSinPV = gastoFac + gastoBol + gastoMae + gastoSub + gastoLeyes;
     const gastosTotales = gastosSinPV + gastoPV;
     const ivaRecuperacion = ivaFac + ivaSub;
@@ -886,7 +886,7 @@
     `;
 
     $('obra-kpis-mo').innerHTML = `
-      <div class="kpi kpi-total"><div class="k-label">Total Mano de Obra</div><div class="k-val">${fmtCL(c.manoObra)}</div><div class="k-sub" style="color:var(--muted);">Maestros ${fmtCL(c.gastoMae)} · Subcontratos ${fmtCL(c.gastoSub)}</div></div>
+      <div class="kpi kpi-total"><div class="k-label">Total Mano de Obra</div><div class="k-val">${fmtCL(c.manoObra)}</div><div class="k-sub" style="color:var(--muted);">Maestros ${fmtCL(c.gastoMae)} · Subcontratos ${fmtCL(c.gastoSub)}${c.gastoLeyes ? ` · Leyes Soc. ${fmtCL(c.gastoLeyes)}` : ""}</div></div>
       <div class="kpi"><div class="k-label">Materiales con Factura</div><div class="k-val">${fmtCL(c.gastoFac)}</div><div class="k-sub" style="color:var(--muted);">Neto · c/IVA ${fmtCL(c.totFacConIva)}</div></div>
       <div class="kpi"><div class="k-label">Materiales con Boleta</div><div class="k-val">${fmtCL(c.gastoBol)}</div><div class="k-sub" style="color:var(--muted);">${c.bols.length} boletas</div></div>
       <div class="kpi kpi-total"><div class="k-label">Total Materiales</div><div class="k-val">${fmtCL(c.totalMateriales)}</div><div class="k-sub" style="color:var(--muted);">Factura neto + boleta</div></div>
@@ -947,7 +947,7 @@
     }).join('') : `<div class="empty">Sin subcontratos registrados. Presiona "+ Agregar Subcontrato".</div>`;
 
     // LEYES SOCIALES
-    $('ley-resumen').textContent = c.leyes.length ? `${c.leyes.length} pagos · Total ${fmtCL(c.gastoLeyes)} (se suma a los gastos de la obra)` : '';
+    $('ley-resumen').textContent = c.leyes.length ? `${c.leyes.length} pagos · Total ${fmtCL(c.gastoLeyes)} (se suma a la mano de obra)` : '';
     $('list-leyes').innerHTML = c.leyes.length ? c.leyes.map(l => `
       <div class="item-row click-row" data-gasto="leyes_sociales" data-id="${l.id}">
         ${l.foto_url ? `<img src="${l.foto_url}" class="thumb" data-full="${l.foto_url}" alt="Comprobante" />` : ''}
