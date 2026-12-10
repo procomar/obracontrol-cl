@@ -2169,6 +2169,20 @@
 
   bindGlobalEvents();
 
+  // GESTO "VOLVER" DE ANDROID: deslizar el dedo vuelve una pantalla atrás en vez de salir (pedido de Marco, 2026-12-10)
+  (function backGesture() {
+    const vis = (id) => $(id) && !$(id).classList.contains('hidden');
+    const guard = () => history.pushState({ oc: 1 }, '');
+    guard();
+    window.addEventListener('popstate', () => {
+      if (vis('img-modal')) { $('img-modal').classList.add('hidden'); guard(); return; }
+      if (vis('modal-bg')) { closeModal(); guard(); return; }
+      if (vis('view-facturas')) { $('btn-lf-volver').click(); window.scrollTo(0, 0); guard(); return; }
+      if (vis('view-obra')) { $('btn-volver').click(); window.scrollTo(0, 0); guard(); return; }
+      history.back(); // en la lista de obras o en el login: sale normal
+    });
+  })();
+
   // APP INSTALABLE (PWA)
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
