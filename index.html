@@ -1458,7 +1458,7 @@
       }
       const box = $('ia-box');
       const save = $('m-save');
-      if (!isPDF(selectedFile)) {
+      if (!isPDF(selectedFile) && !e.ted) {
         try { const t = await decodeFromPhoto(selectedFile); if (t) applyScanResult(t, true); } catch {}
       }
       box.textContent = '🤖 Leyendo la factura con IA...';
@@ -1488,6 +1488,7 @@
             `<div class="abono-row"><span>${esc(it.cantidad ? it.cantidad + ' × ' : '')}${esc(it.descripcion)}</span><strong>${fmtCL(it.total)}</strong></div>`).join('');
           $('f-detalle').classList.remove('hidden');
         }
+        if (e.ted) { try { applyScanResult(e.ted, true); } catch {} }   // el timbre SII manda en total, folio y RUT
         box.textContent = '✅ Datos llenados por la IA. Revisa que estén bien y presiona Guardar.';
         setTimeout(avisarFacturaDuplicada, 300);
         $('ia-extra').classList.toggle('hidden', !!($('f-prov').value.trim() && $('f-rut').value.trim()));
@@ -1544,6 +1545,19 @@
       return leidos.length;
     };
 
+    // Tras leer el timbre con la cámara: guarda el cuadro como foto y lo lee con IA (montos, neto/IVA y detalle)
+    const scanYLeerIA = async (text, blob) => {
+      if (!blob) {
+        try {
+          const v = $('scanner-video');
+          if (v && v.videoWidth) { const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0); blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.92)); }
+        } catch {}
+      }
+      applyScanResult(text);
+      if (!blob) return;
+      const file = new File([blob], 'factura-' + Date.now() + '.jpg', { type: 'image/jpeg' });
+      onFile({ target: { files: [file] }, ted: text });
+    };
     const zxHints = () => {
       const h = new Map();
       h.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [ZXing.BarcodeFormat.PDF_417, ZXing.BarcodeFormat.QR_CODE]);
@@ -1586,7 +1600,7 @@
               if (codes.length) {
                 codes.sort((a, b) => (/<TED/i.test(b.rawValue) ? 1 : 0) - (/<TED/i.test(a.rawValue) ? 1 : 0));
                 const pz = parseSIICode(codes[0].rawValue);
-                if (pz.total > 0 || pz.folio || pz.rut) return applyScanResult(codes[0].rawValue);
+                if (pz.total > 0 || pz.folio || pz.rut) return scanYLeerIA(codes[0].rawValue);
               }
             }
             if (zx && video.videoWidth) {
@@ -1594,7 +1608,7 @@
               ctx.drawImage(video, 0, 0);
               const src = new ZXing.HTMLCanvasElementLuminanceSource(canvas);
               const res = zx.decode(new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(src)));
-              if (res) { const pz = parseSIICode(res.getText()); if (pz.total > 0 || pz.folio || pz.rut) return applyScanResult(res.getText()); }
+              if (res) { const pz = parseSIICode(res.getText()); if (pz.total > 0 || pz.folio || pz.rut) return scanYLeerIA(res.getText()); }
             }
           } catch {}
           setTimeout(loop, 250);
@@ -1689,7 +1703,7 @@
       stopScanner();
       try {
         const txt = await decodeFromPhoto(file);
-        if (txt) applyScanResult(txt);
+        if (txt) scanYLeerIA(txt, file);
         else $('scan-status').textContent = '⚠️ No pude leer el timbre. Saca la foto más cerca, derecha y sin brillo, o usa "Leer con IA".';
       } catch (err) { $('scan-status').textContent = '⚠️ ' + err.message; }
       e.target.value = '';
@@ -1704,7 +1718,7 @@
       const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.95));
       try {
         const txt = await decodeFromPhoto(blob);
-        if (txt && (parseSIICode(txt).total > 0 || parseSIICode(txt).folio)) applyScanResult(txt);
+        if (txt && (parseSIICode(txt).total > 0 || parseSIICode(txt).folio)) scanYLeerIA(txt, blob);
         else $('scan-status').textContent = '⚠️ No encontré el timbre en la imagen. Acerca más el código grande, con buena luz, y toca ✔ otra vez.';
       } catch (err) { $('scan-status').textContent = '⚠️ ' + err.message; }
     });
