@@ -437,6 +437,10 @@
       <div class="toolbar-group" style="flex:1;">
         <select id="lf-obra" style="width:auto; min-width:170px;"></select>
         <input id="lf-buscar" placeholder="Buscar proveedor, RUT o folio..." style="flex:1; min-width:180px;" />
+        <div style="display:flex; gap:4px;">
+          <button type="button" id="lf-orden-nueva" class="btn btn-soft btn-sm" title="Más nueva primero">⬇️ Más nueva</button>
+          <button type="button" id="lf-orden-antigua" class="btn btn-soft btn-sm" title="Más antigua primero">⬆️ Más antigua</button>
+        </div>
       </div>
     </div>
     <div class="section"><div class="sec-body" id="lf-list"></div></div>
@@ -1976,6 +1980,11 @@
     $('lf-buscar').value = '';
     renderFacturasList();
   }
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('#lf-orden-nueva, #lf-orden-antigua'); if (!b) return;
+    localStorage.setItem('oc_lf_orden', b.id === 'lf-orden-antigua' ? 'antigua' : 'nueva');
+    renderFacturasList();
+  });
   function renderFacturasList() {
     $('view-auth').classList.add('hidden');
     $('view-home').classList.add('hidden');
@@ -1992,6 +2001,11 @@
       (sel.value === 'todas' || f.obra_id === sel.value) &&
       (!q || [f.proveedor, f.folio, f.rut_proveedor].some(v => String(v || '').toLowerCase().includes(q)))
     );
+    const orden = localStorage.getItem('oc_lf_orden') || 'nueva';
+    const clave = (f) => String(f.fecha || '') + '|' + String(f.created_at || '');
+    facs.sort((a, b) => orden === 'antigua' ? clave(a).localeCompare(clave(b)) : clave(b).localeCompare(clave(a)));
+    $('lf-orden-nueva').classList.toggle('btn-primary', orden !== 'antigua'); $('lf-orden-nueva').classList.toggle('btn-soft', orden === 'antigua');
+    $('lf-orden-antigua').classList.toggle('btn-primary', orden === 'antigua'); $('lf-orden-antigua').classList.toggle('btn-soft', orden !== 'antigua');
     const tNeto = facs.reduce((a, f) => a + Number(f.monto_neto || 0), 0);
     const tIva = facs.reduce((a, f) => a + Number(f.iva || 0), 0);
     const tTot = facs.reduce((a, f) => a + Number(f.monto_total || 0), 0);
