@@ -695,6 +695,30 @@
   // ¿La tabla facturas tiene esta columna? (para no romper si no existe)
   const facturasTiene = (col) => state.allMovs.facturas.some(f => Object.prototype.hasOwnProperty.call(f, col));
 
+  // DUPLICADOS DE FACTURAS (mismo RUT + folio en cualquier obra)
+  function buscarFacturaDuplicada(d) {
+    const nr = (x) => String(x || '').replace(/[^\dkK]/g, '').toUpperCase();
+    const nf = (x) => String(x || '').replace(/\D/g, '').replace(/^0+/, '');
+    const fol = nf(d.folio), rut = nr(d.rut), tot = Number(d.total) || 0;
+    if (!fol) return null;
+    return (state.allMovs?.facturas || []).find(f => {
+      if (nf(f.folio) !== fol) return false;
+      if (rut && nr(f.rut_proveedor)) return nr(f.rut_proveedor) === rut;
+      const pa = String(d.proveedor || '').trim().toLowerCase(), pb = String(f.proveedor || '').trim().toLowerCase();
+      if (pa && pb && pa === pb) return true;
+      return !!tot && Number(f.monto_total) === tot;
+    }) || null;
+  }
+  function textoDuplicada(f) {
+    const obra = (state.obras || []).find(o => o.id === f.obra_id);
+    return `${f.proveedor || 'Proveedor'}, folio ${f.folio}, ${fmtCL(f.monto_total || 0)}, ${f.fecha || ''}${obra ? ' (obra ' + (obra.nombre || obra.name || '') + ')' : ''}`;
+  }
+  function avisarFacturaDuplicada() {
+    const dup = buscarFacturaDuplicada({ folio: $('f-folio').value, rut: $('f-rut').value, proveedor: $('f-prov').value, total: parseCL($('f-total').value) });
+    if (dup) showToast('⚠️ Esta factura ya está ingresada: ' + textoDuplicada(dup));
+    return dup;
+  }
+
   // PARSEADOR DE TIMBRE SII (XML PDF417) Y QR
   function parseSIICode(raw) {
     const out = { proveedor: '', rut: '', folio: '', fecha: '', tipo: 'afecta', total: 0, item: '', raw: raw || '' };
@@ -1465,6 +1489,7 @@
           $('f-detalle').classList.remove('hidden');
         }
         box.textContent = '✅ Datos llenados por la IA. Revisa que estén bien y presiona Guardar.';
+        setTimeout(avisarFacturaDuplicada, 300);
         $('ia-extra').classList.toggle('hidden', !!($('f-prov').value.trim() && $('f-rut').value.trim()));
       } catch (err) {
         box.textContent = '⚠️ ' + err.message + '. Puedes llenar los datos a mano.';
@@ -1515,7 +1540,7 @@
       const leidos = [parsed.proveedor && 'proveedor', parsed.rut && 'RUT', parsed.folio && 'folio', parsed.fecha && 'fecha', parsed.total && 'total', parsed.item && 'detalle'].filter(Boolean);
       $('scan-raw').innerHTML = `<details><summary>Timbre leído: ${leidos.join(', ') || 'sin datos reconocibles'}</summary><pre style="white-space:pre-wrap; word-break:break-all; font-size:.7rem; max-height:160px; overflow:auto;">${esc(parsed.raw.slice(0, 1500))}</pre></details>`;
       $('scan-raw').classList.remove('hidden');
-      if (!silencioso) showToast('Timbre leído: ' + (leidos.join(', ') || 'sin datos'));
+      if (!avisarFacturaDuplicada() && !silencioso) showToast('Timbre leído: ' + (leidos.join(', ') || 'sin datos'));
       return leidos.length;
     };
 
@@ -1695,6 +1720,10 @@
       const tipo = $('f-tipo').value;
       const iva = tipo === 'afecta' ? (total - neto) : 0;
       if (!proveedor || !neto) return showToast('Ingresa proveedor y monto');
+      {
+        const dup = buscarFacturaDuplicada({ folio: $('f-folio').value, rut: $('f-rut').value, proveedor, total });
+        if (dup && !confirm('Esta factura ya está ingresada:\n' + textoDuplicada(dup) + '\n\n¿Guardarla igual? (Cancelar para no duplicarla)')) return;
+      }
 
       btn.disabled = true; btn.textContent = 'Guardando...';
       try {
