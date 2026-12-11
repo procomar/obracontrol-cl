@@ -1363,6 +1363,7 @@
         <div id="f-pdf-name" class="hidden" style="font-size:.84rem; color:var(--muted);"></div>
         <div id="scan-wrap" class="hidden">
           <video id="scanner-video" playsinline muted></video>
+          <button type="button" id="btn-scan-tick" title="Leer ahora" style="display:block;margin:8px auto;width:64px;height:64px;border-radius:50%;border:none;background:#16a34a;color:#fff;font-size:34px;line-height:64px;box-shadow:0 3px 10px rgba(0,0,0,.25);cursor:pointer;">✔</button>
           <p id="scan-status" style="font-size:.8rem; color:var(--muted); margin-top:4px;">Acerca la cámara al timbre (el código rectangular de abajo) hasta que llene el cuadro, con buena luz y sin brillo.</p>
           <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:6px;">
             <label class="btn btn-soft btn-sm" style="margin:0; cursor:pointer;">
@@ -1557,14 +1558,18 @@
           try {
             if (det) {
               const codes = await det.detect(video);
-              if (codes.length) return applyScanResult(codes[0].rawValue);
+              if (codes.length) {
+                codes.sort((a, b) => (/<TED/i.test(b.rawValue) ? 1 : 0) - (/<TED/i.test(a.rawValue) ? 1 : 0));
+                const pz = parseSIICode(codes[0].rawValue);
+                if (pz.total > 0 || pz.folio || pz.rut) return applyScanResult(codes[0].rawValue);
+              }
             }
             if (zx && video.videoWidth) {
               canvas.width = video.videoWidth; canvas.height = video.videoHeight;
               ctx.drawImage(video, 0, 0);
               const src = new ZXing.HTMLCanvasElementLuminanceSource(canvas);
               const res = zx.decode(new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(src)));
-              if (res) return applyScanResult(res.getText());
+              if (res) { const pz = parseSIICode(res.getText()); if (pz.total > 0 || pz.folio || pz.rut) return applyScanResult(res.getText()); }
             }
           } catch {}
           setTimeout(loop, 250);
@@ -1665,6 +1670,19 @@
       e.target.value = '';
     });
 
+    // Botón ✔: toma el cuadro actual de la cámara en alta resolución y lo lee como foto (recorte + reintentos)
+    $('btn-scan-tick').addEventListener('click', async () => {
+      const video = $('scanner-video');
+      if (!video.videoWidth) { $('scan-status').textContent = 'La cámara aún no está lista.'; return; }
+      const c = document.createElement('canvas'); c.width = video.videoWidth; c.height = video.videoHeight;
+      c.getContext('2d').drawImage(video, 0, 0);
+      const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.95));
+      try {
+        const txt = await decodeFromPhoto(blob);
+        if (txt && (parseSIICode(txt).total > 0 || parseSIICode(txt).folio)) applyScanResult(txt);
+        else $('scan-status').textContent = '⚠️ No encontré el timbre en la imagen. Acerca más el código grande, con buena luz, y toca ✔ otra vez.';
+      } catch (err) { $('scan-status').textContent = '⚠️ ' + err.message; }
+    });
     $('btn-start-scan').addEventListener('click', startScan);
     $('btn-stop-scan').addEventListener('click', () => { stopScanner(); $('scan-wrap').classList.add('hidden'); });
     $('m-cancel').addEventListener('click', closeModal);
