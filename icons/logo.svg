@@ -22,7 +22,4 @@
   <path d="M250 120 L415 120" stroke="#FCD34D" stroke-width="12" stroke-linecap="round"/>
   <path d="M395 120 L395 165" stroke="#FEF3C7" stroke-width="5"/>
   <rect x="383" y="165" width="24" height="16" rx="3" fill="#FCD34D"/>
-  <!-- check de control -->
-  <circle cx="370" cy="372" r="62" fill="#22C55E" stroke="#FFFFFF" stroke-width="10"/>
-  <path d="M340 372 L362 394 L402 352" fill="none" stroke="#FFFFFF" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>
