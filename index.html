@@ -1899,7 +1899,7 @@
 
       btn.disabled = true; btn.textContent = 'Guardando...';
       try {
-        const foto_url = selectedFile ? await uploadPhoto(selectedFile) : '';
+        const foto_url = ''; // Marco (2026-12-14): la foto solo sirve para leer el detalle, no se sube a la nube
         const row = {
           obra_id: state.currentObraId, fecha: $('f-fecha').value, folio: $('f-folio').value.trim(),
           proveedor, tipo, monto_neto: neto, iva, monto_total: total || neto + iva, foto_url
