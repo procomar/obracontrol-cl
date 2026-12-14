@@ -1122,11 +1122,12 @@
             </div>`).join('') : '<div class="empty">Sin tratos extra. Usa "+ Trato extra" si realiza otro trabajo fuera del trato principal.</div>'}
         </div>
       `,
-      `<button id="md-del" class="btn btn-danger" style="margin-right:auto;">🗑️ Eliminar maestro</button><button id="md-edit" class="btn btn-soft">✏️ Editar trato</button><button id="md-extra" class="btn btn-soft">+ Trato extra</button><button id="md-abono" class="btn btn-soft">+ Abono</button><button id="md-cerrar" class="btn btn-primary">Cerrar</button>`
+      `<button id="md-del" class="btn btn-danger" style="margin-right:auto;">🗑️ Eliminar maestro</button><button id="md-contrato" class="btn btn-soft">📄 Contrato</button><button id="md-edit" class="btn btn-soft">✏️ Editar trato</button><button id="md-extra" class="btn btn-soft">+ Trato extra</button><button id="md-abono" class="btn btn-soft">+ Abono</button><button id="md-cerrar" class="btn btn-primary">Cerrar</button>`
     );
     $('md-cerrar').addEventListener('click', closeModal);
     $('md-abono').addEventListener('click', () => openAbonoModal(m.id));
     $('md-edit').addEventListener('click', () => openMaestroModal(m));
+    $('md-contrato').addEventListener('click', () => openContratoModal(m));
     $('md-extra').addEventListener('click', () => {
       if (!state.tratosExtraOk) return showToast('Falta activar tratos extra en Supabase');
       openTratoExtraModal(m.id);
@@ -1154,6 +1155,170 @@
       const { error } = await sb.from('maestros').delete().eq('id', m.id);
       if (error) return showToast('Error: ' + error.message);
       closeModal(); showToast('Maestro eliminado'); await loadAllData();
+    });
+  }
+
+  // CONTRATO DE TRABAJO DEL MAESTRO (no entra al balance de la obra)
+  const CT_LS = 'oc_contratos';
+  function ctLocal() { try { return JSON.parse(localStorage.getItem(CT_LS) || '{}'); } catch (e) { return {}; } }
+  async function ctCargar(maestroId) {
+    try {
+      const { data, error } = await sb.from('contratos_maestros').select('*').eq('maestro_id', maestroId).limit(1);
+      if (!error && data && data[0]) return { ...data[0].datos, _id: data[0].id };
+    } catch (e) {}
+    return ctLocal()[maestroId] || null;
+  }
+  async function ctGuardar(maestroId, datos, id) {
+    const all = ctLocal(); all[maestroId] = datos; localStorage.setItem(CT_LS, JSON.stringify(all));
+    try {
+      const { error } = id
+        ? await sb.from('contratos_maestros').update({ datos }).eq('id', id)
+        : await sb.from('contratos_maestros').insert({ maestro_id: maestroId, obra_id: state.currentObraId, datos });
+      return !error;
+    } catch (e) { return false; }
+  }
+  function numLetras(n) {
+    n = Math.floor(Number(n) || 0);
+    const U = ['', 'uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve', 'diez', 'once', 'doce', 'trece', 'catorce', 'quince', 'dieciséis', 'diecisiete', 'dieciocho', 'diecinueve', 'veinte', 'veintiuno', 'veintidós', 'veintitrés', 'veinticuatro', 'veinticinco', 'veintiséis', 'veintisiete', 'veintiocho', 'veintinueve'];
+    const D = ['', '', '', 'treinta', 'cuarenta', 'cincuenta', 'sesenta', 'setenta', 'ochenta', 'noventa'];
+    const C = ['', 'ciento', 'doscientos', 'trescientos', 'cuatrocientos', 'quinientos', 'seiscientos', 'setecientos', 'ochocientos', 'novecientos'];
+    const cien = (x) => {
+      if (x === 100) return 'cien';
+      const c = Math.floor(x / 100), r = x % 100; let t = C[c];
+      if (r) t += (t ? ' ' : '') + (r < 30 ? U[r] : D[Math.floor(r / 10)] + (r % 10 ? ' y ' + U[r % 10] : ''));
+      return t;
+    };
+    if (n === 0) return 'cero';
+    const mill = Math.floor(n / 1e6), miles = Math.floor((n % 1e6) / 1000), rest = n % 1000; let out = [];
+    if (mill) out.push(mill === 1 ? 'un millón' : cien(mill).replace(/veintiuno$/, 'veintiún').replace(/uno$/, 'un') + ' millones');
+    if (miles) out.push(miles === 1 ? 'mil' : cien(miles).replace(/veintiuno$/, 'veintiún').replace(/uno$/, 'un') + ' mil');
+    if (rest) out.push(cien(rest));
+    return out.join(' ');
+  }
+  function fechaLarga(iso) {
+    if (!iso) return '....................';
+    const M = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+    const [y, m, d] = iso.split('-'); return `${Number(d)} de ${M[Number(m) - 1]} de ${y}`;
+  }
+  function ctTexto(c) {
+    const h = (v) => esc(v || '....................');
+    const nom = `${c.nombre || ''} ${c.apellido || ''}`.trim();
+    const jornada = c.dias === 'LS'
+      ? `de lunes a viernes desde las ${h(c.hIni)} hasta las ${h(c.hFin)} horas y sábado desde las ${h(c.sIni)} hasta las ${h(c.sFin)} horas`
+      : `de lunes a viernes desde las ${h(c.hIni)} hasta las ${h(c.hFin)} horas`;
+    const dur = c.durTipo === 'obra' ? 'el término de la obra o faena para la cual fue contratado'
+      : c.durTipo === 'indef' ? 'plazo indefinido' : fechaLarga(c.fechaFin);
+    const P = (t) => `<p style="text-align:justify;margin:0 0 9pt 0;">${t}</p>`;
+    return `
+      <p style="text-align:center;font-weight:bold;font-size:14pt;margin:0 0 14pt 0;">CONTRATO DE TRABAJO</p>
+      ${P(`En ${h(c.ciudadFirma || 'Rancagua')}, a ${fechaLarga(c.fechaContrato)}, entre CONSTRUCTORA PROCOMAR LIMITADA, RUT 76.074.002-0, representada por don Marco Antonio Rojas Hodar, C.I. 13.003.440-3, ambos con domicilio en Av. Federico Koke 255, Of. G-13, Rancagua, y don <b>${h(nom)}</b>, C.I. ${h(c.rut)}, estado civil ${h(c.estadoCivil)}, domiciliado en ${h(c.direccion)}, ciudad de ${h(c.ciudad)}, de nacionalidad ${h(c.nacionalidad)}, se ha convenido el siguiente CONTRATO DE TRABAJO, para cuyos efectos las partes convienen denominarse, respectivamente, EMPLEADOR y TRABAJADOR.`)}
+      ${P(`1° El Trabajador se compromete a ejecutar el trabajo de <b>${h(c.trabajo)}</b> en la obra ${h(c.obra)}, ubicada en ${h(c.ubicacion)}, pudiendo ser trasladado a otro domicilio, o a labores similares, dentro y fuera de la ciudad, por causa justificada, sin que ello importe menoscabo para el Trabajador.`)}
+      ${P(`2° La jornada de trabajo será de ${h(c.horas)} horas semanales, ${jornada}, horario que puede ser modificado según los requerimientos de la OBRA.`)}
+      ${P(`3° El tiempo extraordinario se pagará con el recargo legal y se cancelará conjuntamente con el respectivo sueldo.`)}
+      ${P(`4° El Empleador se compromete a remunerar al Trabajador con la suma de <b>${fmtCL(c.monto)}</b> (${numLetras(c.monto)} pesos) como sueldo fijo por mes, reajustable de mutuo acuerdo de las partes una vez al año. Las remuneraciones se pagarán antes del 5 de cada mes por iguales períodos vencidos, en dinero efectivo, moneda nacional, y del monto de ellas el Empleador hará las deducciones que establecen las leyes vigentes.`)}
+      ${P(`5° El Empleador se compromete a suministrar al Trabajador los siguientes beneficios: 25% de gratificación legal con tope de 4,75 ingresos mínimos mensuales.`)}
+      ${P(`6° El presente contrato durará hasta ${dur}, y se podrá poner término cuando concurran para ello causas justificadas que, en conformidad a la ley, puedan producir su caducidad, o sea permitido dar al Trabajador el aviso de desahucio con 30 días de anticipación, a lo menos.`)}
+      ${P(`7° Se entienden incorporadas al presente contrato todas las disposiciones legales que se dicten con posterioridad a la fecha de su suscripción y que tengan relación con él.`)}
+      ${P(`8° Se deja constancia que don ${h(nom)} ingresó al servicio el ${fechaLarga(c.fechaIngreso)}.`)}
+      <br><br><br>
+      <table style="width:100%;text-align:center;"><tr>
+        <td style="width:50%;">______________________________<br>FIRMA DEL TRABAJADOR<br>C.I. ${h(c.rut)}</td>
+        <td style="width:50%;">______________________________<br>FIRMA DEL EMPLEADOR<br>RUT 76.074.002-0</td>
+      </tr></table>
+      <p style="font-size:8pt;text-align:justify;margin-top:24pt;">NOTA: El contrato de trabajo de plazo fijo no puede ser superior a 1 año (2 años para profesionales o técnicos), después de lo cual se transforma en contrato de duración indefinida si el trabajador continúa trabajando con conocimiento del Empleador. Cualquier modificación se anotará al dorso bajo la firma de ambas partes, siempre que no contravenga el Código del Trabajo.</p>`;
+  }
+  function ctArchivo(c) {
+    const html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"><title>Contrato</title>
+      <style>@page{size:21.59cm 33cm;margin:2cm 2.2cm;} body{font-family:Arial;font-size:11pt;}</style></head><body>${ctTexto(c)}</body></html>`;
+    const nom = `Contrato ${c.nombre || ''} ${c.apellido || ''}`.trim().replace(/[^\wÁÉÍÓÚÑáéíóúñ ]/g, '');
+    return new File(['\ufeff' + html], nom + '.doc', { type: 'application/msword' });
+  }
+  async function ctEnviar(c) {
+    const f = ctArchivo(c);
+    const asunto = `Contrato de trabajo ${c.nombre || ''} ${c.apellido || ''}`.trim();
+    if (navigator.canShare && navigator.canShare({ files: [f] })) {
+      try { await navigator.share({ files: [f], title: asunto, text: asunto }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => { location.href = `mailto:?subject=${encodeURIComponent(asunto)}&body=${encodeURIComponent('Adjunto el contrato de trabajo (archivo ' + f.name + ' descargado).')}`; }, 800);
+  }
+  async function openContratoModal(m) {
+    const obra = state.obras.find(o => o.id === state.currentObraId) || {};
+    const prev = await ctCargar(m.id);
+    const partes = String(m.nombre || '').trim().split(/\s+/);
+    const c = prev || {
+      nombre: partes.slice(0, Math.max(1, partes.length - (partes.length > 2 ? 2 : 1))).join(' '),
+      apellido: partes.length > 1 ? partes.slice(Math.max(1, partes.length - (partes.length > 2 ? 2 : 1))).join(' ') : '',
+      nacionalidad: 'chilena', trabajo: m.especialidad || '', obra: obra.nombre || '', ubicacion: obra.localidad || '',
+      dias: 'LV', hIni: '08:00', hFin: '18:00', sIni: '08:00', sFin: '13:00', horas: '42', durTipo: 'obra',
+      fechaContrato: todayISO(), fechaIngreso: todayISO(), ciudadFirma: 'Rancagua'
+    };
+    const v = (k) => esc(c[k] || '');
+    openModal('📄 Contrato · ' + m.nombre, `
+      <div class="grid-2">
+        <div><label>Nombre</label><input id="ct-nombre" value="${v('nombre')}" /></div>
+        <div><label>Apellidos</label><input id="ct-apellido" value="${v('apellido')}" /></div>
+        <div><label>RUT</label><input id="ct-rut" placeholder="12.345.678-9" value="${v('rut')}" /></div>
+        <div><label>Estado civil</label><select id="ct-ec">${['soltero', 'casado', 'divorciado', 'viudo', 'conviviente civil'].map(x => `<option ${c.estadoCivil === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+        <div><label>Dirección</label><input id="ct-dir" value="${v('direccion')}" /></div>
+        <div><label>Ciudad</label><input id="ct-ciudad" value="${v('ciudad')}" /></div>
+        <div><label>Nacionalidad</label><input id="ct-nac" value="${v('nacionalidad')}" /></div>
+        <div><label>Trabajo a realizar</label><input id="ct-trab" placeholder="Ej: maestro carpintero" value="${v('trabajo')}" /></div>
+        <div><label>Obra</label><input id="ct-obra" value="${v('obra')}" /></div>
+        <div><label>Ubicación de la obra</label><input id="ct-ubic" value="${v('ubicacion')}" /></div>
+      </div>
+      <div class="grid-2">
+        <div><label>Días</label><select id="ct-dias"><option value="LV" ${c.dias !== 'LS' ? 'selected' : ''}>Lunes a viernes</option><option value="LS" ${c.dias === 'LS' ? 'selected' : ''}>Lunes a sábado</option></select></div>
+        <div><label>Horas semanales</label><input id="ct-horas" inputmode="numeric" value="${v('horas')}" /></div>
+        <div><label>Lun a vie desde</label><input id="ct-hini" type="time" value="${v('hIni')}" /></div>
+        <div><label>Lun a vie hasta</label><input id="ct-hfin" type="time" value="${v('hFin')}" /></div>
+        <div class="ct-sab"><label>Sábado desde</label><input id="ct-sini" type="time" value="${v('sIni')}" /></div>
+        <div class="ct-sab"><label>Sábado hasta</label><input id="ct-sfin" type="time" value="${v('sFin')}" /></div>
+      </div>
+      <div class="grid-2">
+        <div><label>Monto del contrato ($ mensual)</label><input id="ct-monto" inputmode="numeric" value="${c.monto ? fmtInputCL(c.monto) : ''}" /></div>
+        <div><label>Duración</label><select id="ct-dur"><option value="obra" ${c.durTipo === 'obra' ? 'selected' : ''}>Hasta término de obra</option><option value="fecha" ${c.durTipo === 'fecha' ? 'selected' : ''}>Hasta una fecha</option><option value="indef" ${c.durTipo === 'indef' ? 'selected' : ''}>Indefinido</option></select></div>
+        <div id="ct-fin-w"><label>Fecha de término</label><input id="ct-fin" type="date" value="${v('fechaFin')}" /></div>
+        <div><label>Fecha de ingreso</label><input id="ct-ing" type="date" value="${v('fechaIngreso')}" /></div>
+        <div><label>Fecha del contrato</label><input id="ct-fec" type="date" value="${v('fechaContrato')}" /></div>
+        <div><label>Ciudad de firma</label><input id="ct-cf" value="${v('ciudadFirma')}" /></div>
+      </div>
+      <div class="empty" style="text-align:left;">El monto del contrato es aparte del trato y no entra en el balance de la obra.</div>
+    `, `<button id="m-cancel" class="btn btn-soft">Volver</button><button id="ct-guardar" class="btn btn-soft">💾 Guardar</button><button id="ct-ver" class="btn btn-soft">👁️ Ver</button><button id="ct-enviar" class="btn btn-primary">📧 Enviar por correo</button>`);
+    bindMoneyInput($('ct-monto'));
+    const sync = () => {
+      document.querySelectorAll('.ct-sab').forEach(e => e.style.display = $('ct-dias').value === 'LS' ? '' : 'none');
+      $('ct-fin-w').style.display = $('ct-dur').value === 'fecha' ? '' : 'none';
+    };
+    $('ct-dias').addEventListener('change', sync); $('ct-dur').addEventListener('change', sync); sync();
+    const leer = () => ({
+      nombre: $('ct-nombre').value.trim(), apellido: $('ct-apellido').value.trim(), rut: $('ct-rut').value.trim(),
+      estadoCivil: $('ct-ec').value, direccion: $('ct-dir').value.trim(), ciudad: $('ct-ciudad').value.trim(),
+      nacionalidad: $('ct-nac').value.trim(), trabajo: $('ct-trab').value.trim(), obra: $('ct-obra').value.trim(),
+      ubicacion: $('ct-ubic').value.trim(), dias: $('ct-dias').value, horas: $('ct-horas').value.trim(),
+      hIni: $('ct-hini').value, hFin: $('ct-hfin').value, sIni: $('ct-sini').value, sFin: $('ct-sfin').value,
+      monto: parseCL($('ct-monto').value), durTipo: $('ct-dur').value, fechaFin: $('ct-fin').value,
+      fechaIngreso: $('ct-ing').value, fechaContrato: $('ct-fec').value, ciudadFirma: $('ct-cf').value.trim()
+    });
+    const validar = (d) => {
+      if (!d.nombre || !d.apellido || !d.rut || !d.monto) { showToast('Completa nombre, apellidos, RUT y monto'); return false; }
+      if (d.durTipo === 'fecha' && !d.fechaFin) { showToast('Falta la fecha de término'); return false; }
+      return true;
+    };
+    let rid = prev?._id;
+    const guardar = async (d) => { const ok = await ctGuardar(m.id, d, rid); if (ok && !rid) { const r = await ctCargar(m.id); rid = r?._id; } return ok; };
+    $('m-cancel').addEventListener('click', () => openMaestroDetalle(m.id));
+    $('ct-guardar').addEventListener('click', async () => {
+      const d = leer(); if (!validar(d)) return;
+      const ok = await guardar(d); showToast(ok ? 'Contrato guardado' : 'Guardado en este equipo');
+    });
+    $('ct-ver').addEventListener('click', () => {
+      const d = leer(); if (!validar(d)) return; guardar(d);
+      const w = window.open('', '_blank');
+      if (w) { w.document.write(`<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Contrato</title></head><body style="font-family:Arial;font-size:11pt;max-width:760px;margin:20px auto;padding:0 16px;">${ctTexto(d)}</body></html>`); w.document.close(); }
+    });
+    $('ct-enviar').addEventListener('click', async () => {
+      const d = leer(); if (!validar(d)) return; await guardar(d); ctEnviar(d);
     });
   }
 
