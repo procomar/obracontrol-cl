@@ -1161,21 +1161,10 @@
   // CONTRATO DE TRABAJO DEL MAESTRO (no entra al balance de la obra)
   const CT_LS = 'oc_contratos';
   function ctLocal() { try { return JSON.parse(localStorage.getItem(CT_LS) || '{}'); } catch (e) { return {}; } }
-  async function ctCargar(maestroId) {
-    try {
-      const { data, error } = await sb.from('contratos_maestros').select('*').eq('maestro_id', maestroId).limit(1);
-      if (!error && data && data[0]) return { ...data[0].datos, _id: data[0].id };
-    } catch (e) {}
-    return ctLocal()[maestroId] || null;
-  }
-  async function ctGuardar(maestroId, datos, id) {
-    const all = ctLocal(); all[maestroId] = datos; localStorage.setItem(CT_LS, JSON.stringify(all));
-    try {
-      const { error } = id
-        ? await sb.from('contratos_maestros').update({ datos }).eq('id', id)
-        : await sb.from('contratos_maestros').insert({ maestro_id: maestroId, obra_id: state.currentObraId, datos });
-      return !error;
-    } catch (e) { return false; }
+  // Solo se guarda en este equipo (no en la nube), a pedido de Marco
+  async function ctCargar(maestroId) { return ctLocal()[maestroId] || null; }
+  async function ctGuardar(maestroId, datos) {
+    const all = ctLocal(); all[maestroId] = datos; localStorage.setItem(CT_LS, JSON.stringify(all)); return true;
   }
   function numLetras(n) {
     n = Math.floor(Number(n) || 0);
@@ -1310,7 +1299,7 @@
     $('m-cancel').addEventListener('click', () => openMaestroDetalle(m.id));
     $('ct-guardar').addEventListener('click', async () => {
       const d = leer(); if (!validar(d)) return;
-      const ok = await guardar(d); showToast(ok ? 'Contrato guardado' : 'Guardado en este equipo');
+      const ok = await guardar(d); showToast('Contrato guardado en este equipo');
     });
     $('ct-ver').addEventListener('click', () => {
       const d = leer(); if (!validar(d)) return; guardar(d);
