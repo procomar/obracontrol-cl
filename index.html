@@ -1239,9 +1239,10 @@
       nombre: partes.slice(0, Math.max(1, partes.length - (partes.length > 2 ? 2 : 1))).join(' '),
       apellido: partes.length > 1 ? partes.slice(Math.max(1, partes.length - (partes.length > 2 ? 2 : 1))).join(' ') : '',
       nacionalidad: 'chilena', trabajo: m.especialidad || '', obra: obra.nombre || '', ubicacion: obra.localidad || '',
-      dias: 'LV', hIni: '08:00', hFin: '18:00', sIni: '08:00', sFin: '13:00', horas: '42', durTipo: 'obra',
+      dias: 'LV', hIni: '08:00', hFin: '18:00', sIni: '08:00', sFin: '13:00', horas: '40', durTipo: 'obra',
       fechaContrato: todayISO(), fechaIngreso: todayISO(), ciudadFirma: 'Rancagua'
     };
+    if (prev && String(prev.horas) === '42') prev.horas = '40'; // jornada de Marco: 40 h
     const v = (k) => esc(c[k] || '');
     openModal('📄 Contrato · ' + m.nombre, `
       <div class="grid-2">
@@ -1273,13 +1274,21 @@
         <div><label>Ciudad de firma</label><input id="ct-cf" value="${v('ciudadFirma')}" /></div>
       </div>
       <div class="empty" style="text-align:left;">El monto del contrato es aparte del trato y no entra en el balance de la obra.</div>
-    `, `<button id="m-cancel" class="btn btn-soft">Volver</button><button id="ct-guardar" class="btn btn-soft">💾 Guardar</button><button id="ct-ver" class="btn btn-soft">👁️ Ver</button><button id="ct-enviar" class="btn btn-primary">📧 Enviar por correo</button>`);
+    `, `<button id="m-cancel" class="btn btn-soft">Volver</button><button id="ct-editar" class="btn btn-soft">✏️ Editar contrato</button><button id="ct-guardar" class="btn btn-soft">💾 Guardar</button><button id="ct-ver" class="btn btn-soft">👁️ Ver</button><button id="ct-enviar" class="btn btn-primary">📧 Enviar por correo</button>`);
     bindMoneyInput($('ct-monto'));
     const sync = () => {
       document.querySelectorAll('.ct-sab').forEach(e => e.style.display = $('ct-dias').value === 'LS' ? '' : 'none');
       $('ct-fin-w').style.display = $('ct-dur').value === 'fecha' ? '' : 'none';
     };
     $('ct-dias').addEventListener('change', sync); $('ct-dur').addEventListener('change', sync); sync();
+    // Contrato ya guardado: se abre bloqueado y se desbloquea con "Editar contrato"
+    const bloquear = (b) => {
+      $('modal-body').querySelectorAll('input,select').forEach(e => e.disabled = b);
+      $('ct-editar').style.display = b ? '' : 'none';
+      $('ct-guardar').style.display = b ? 'none' : '';
+    };
+    bloquear(!!prev);
+    $('ct-editar').addEventListener('click', () => { bloquear(false); $('ct-nombre').focus(); showToast('Puedes modificar el contrato y luego Guardar'); });
     const leer = () => ({
       nombre: $('ct-nombre').value.trim(), apellido: $('ct-apellido').value.trim(), rut: $('ct-rut').value.trim(),
       estadoCivil: $('ct-ec').value, direccion: $('ct-dir').value.trim(), ciudad: $('ct-ciudad').value.trim(),
@@ -1299,7 +1308,7 @@
     $('m-cancel').addEventListener('click', () => openMaestroDetalle(m.id));
     $('ct-guardar').addEventListener('click', async () => {
       const d = leer(); if (!validar(d)) return;
-      const ok = await guardar(d); showToast('Contrato guardado en este equipo');
+      const ok = await guardar(d); showToast('Contrato guardado en este equipo'); bloquear(true);
     });
     $('ct-ver').addEventListener('click', () => {
       const d = leer(); if (!validar(d)) return; guardar(d);
