@@ -225,6 +225,8 @@
     .pdf-thumb { width:44px; height:44px; border-radius:7px; border:1px solid var(--border); display:flex; align-items:center; justify-content:center; font-size:.7rem; font-weight:800; color:var(--red-txt); background:var(--red-bg); }
     .det-grid { display:grid; grid-template-columns: 1fr 1fr; gap:8px 14px; font-size:.88rem; }
     .det-grid span { display:block; font-size:.72rem; color:var(--muted); font-weight:600; text-transform:uppercase; }
+    .spin { display:inline-block; width:14px; height:14px; border:2px solid var(--celeste); border-top-color:transparent; border-radius:50%; animation:girar .8s linear infinite; vertical-align:middle; margin-left:6px; }
+    @keyframes girar { to { transform: rotate(360deg); } }
     .ia-box { background: var(--celeste-soft); border:1px dashed var(--celeste); border-radius:10px; padding:10px; font-size:.84rem; color:var(--celeste-dark); }
     .menu-grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap:12px; margin-bottom:16px; }
     .menu-btn { background: var(--card); border:1px solid var(--border); border-radius:14px; padding:18px 14px; box-shadow: var(--shadow);
@@ -1637,7 +1639,7 @@
       if (!isPDF(selectedFile) && !e.ted) {
         try { const t = await decodeFromPhoto(selectedFile); if (t) applyScanResult(t, true); } catch {}
       }
-      box.textContent = '🤖 Leyendo la factura con IA...';
+      box.innerHTML = '🤖 Leyendo la factura con IA... <span class="spin"></span>';
       save.disabled = true;
       try {
         const d = await leerFacturaIA(selectedFile);
@@ -1678,7 +1680,7 @@
     $('f-cam2').addEventListener('change', async (e) => {
       const f2 = e.target.files[0]; if (!f2) return;
       const box = $('ia-box'); const save = $('m-save');
-      box.textContent = '🤖 Leyendo el encabezado...'; save.disabled = true;
+      box.innerHTML = '🤖 Leyendo el encabezado... <span class="spin"></span>'; save.disabled = true;
       try {
         const d = await leerFacturaIA(f2);
         if (d.proveedor && !$('f-prov').value.trim()) $('f-prov').value = d.proveedor;
