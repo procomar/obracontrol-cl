@@ -707,6 +707,7 @@
     if (!fol) return null;
     return (state.allMovs?.facturas || []).find(f => {
       if (nf(f.folio) !== fol) return false;
+      if (d.nc !== undefined && (Number(f.monto_total) < 0) !== !!d.nc) return false;
       if (rut && nr(f.rut_proveedor)) return nr(f.rut_proveedor) === rut;
       const pa = String(d.proveedor || '').trim().toLowerCase(), pb = String(f.proveedor || '').trim().toLowerCase();
       if (pa && pb && pa === pb) return true;
@@ -725,7 +726,7 @@
 
   // PARSEADOR DE TIMBRE SII (XML PDF417) Y QR
   function parseSIICode(raw) {
-    const out = { proveedor: '', rut: '', folio: '', fecha: '', tipo: 'afecta', total: 0, item: '', raw: raw || '' };
+    const out = { proveedor: '', rut: '', folio: '', fecha: '', tipo: 'afecta', nc: false, total: 0, item: '', raw: raw || '' };
     if (!raw) return out;
     const txt = String(raw).replace(/&lt;/g, '<').replace(/&gt;/g, '>');
     // Solo la parte DD (antes del CAF), para no confundir con el RE del CAF
@@ -744,6 +745,7 @@
       out.item = tag('IT1');
       out.proveedor = tag('RS', txt); // razón social del emisor (viene en el CAF)
       out.tipo = td === '34' ? 'exenta' : 'afecta';
+      out.nc = td === '61';
       return out;
     }
     const mFolio = txt.match(/folio[=:]\s*(\d+)/i);
@@ -1577,6 +1579,13 @@
         <div><label>Detalle del material</label><input id="f-desc" maxlength="120" placeholder="Ej: cemento, fierro 8 mm, cerámica piso..." /></div>
         <div id="f-detalle" class="hidden"></div>
         <div>
+          <label>Documento</label>
+          <select id="f-doc">
+            <option value="factura">Factura (suma)</option>
+            <option value="nc">Nota de crédito / devolución (resta)</option>
+          </select>
+        </div>
+        <div>
           <label>Tipo de Factura</label>
           <select id="f-tipo">
             <option value="afecta">Factura Afecta (Recupera 19% IVA)</option>
@@ -1650,12 +1659,14 @@
         if (iaDetalle.length && !$('f-desc').value.trim()) {
           $('f-desc').value = iaDetalle.map(it => it.descripcion).filter(Boolean).join(', ').slice(0, 120);
         }
-        if (iaDetalle.length) {
-          $('f-detalle').innerHTML = `<label>Detalle leído (${iaDetalle.length} ítems)</label>` + iaDetalle.map(it =>
-            `<div class="abono-row"><span>${esc(it.cantidad ? it.cantidad + ' × ' : '')}${esc(it.descripcion)}</span><strong>${fmtCL(it.total)}</strong></div>`).join('');
-          $('f-detalle').classList.remove('hidden');
-        }
         if (e.ted) { try { applyScanResult(e.ted, true); } catch {} }   // el timbre SII manda en total, folio y RUT
+        if (iaDetalle.length) {
+          const base = { suma: sumDet(iaDetalle), neto: parseCL($('f-neto').value) };
+          renderDetalleEditable($('f-detalle'), iaDetalle, () => {
+            if (base.suma > 0 && base.neto > 0) { const n = Math.round(base.neto * sumDet(iaDetalle) / base.suma); $('f-neto').value = fmtInputCL(n); syncFromNeto(n); }
+            $('f-desc').value = iaDetalle.map(it => it.descripcion).filter(Boolean).join(', ').slice(0, 120);
+          });
+        }
         box.textContent = '✅ Datos llenados por la IA. Revisa que estén bien y presiona Guardar.';
         setTimeout(avisarFacturaDuplicada, 300);
         $('ia-extra').classList.toggle('hidden', !!($('f-prov').value.trim() && $('f-rut').value.trim()));
@@ -1698,6 +1709,7 @@
       if (parsed.folio) $('f-folio').value = parsed.folio;
       if (parsed.fecha) $('f-fecha').value = parsed.fecha;
       $('f-tipo').value = parsed.tipo;
+      if (parsed.nc) $('f-doc').value = 'nc';
       if (parsed.item && !$('f-desc').value.trim()) $('f-desc').value = parsed.item.slice(0, 120);
       if (parsed.total > 0) {
         $('f-total').value = fmtInputCL(parsed.total);
@@ -1902,16 +1914,17 @@
       const iva = tipo === 'afecta' ? (total - neto) : 0;
       if (!proveedor || !neto) return showToast('Ingresa proveedor y monto');
       {
-        const dup = buscarFacturaDuplicada({ folio: $('f-folio').value, rut: $('f-rut').value, proveedor, total });
+        const dup = buscarFacturaDuplicada({ folio: $('f-folio').value, rut: $('f-rut').value, proveedor, total, nc: $('f-doc').value === 'nc' });
         if (dup && !confirm('Esta factura ya está ingresada:\n' + textoDuplicada(dup) + '\n\n¿Guardarla igual? (Cancelar para no duplicarla)')) return;
       }
 
       btn.disabled = true; btn.textContent = 'Guardando...';
       try {
         const foto_url = ''; // Marco (2026-12-14): la foto solo sirve para leer el detalle, no se sube a la nube
+        const sg = $('f-doc').value === 'nc' ? -1 : 1;   // nota de crédito: se guarda en negativo y resta
         const row = {
           obra_id: state.currentObraId, fecha: $('f-fecha').value, folio: $('f-folio').value.trim(),
-          proveedor, tipo, monto_neto: neto, iva, monto_total: total || neto + iva, foto_url
+          proveedor, tipo, monto_neto: sg * neto, iva: sg * iva, monto_total: sg * (total || neto + iva), foto_url
         };
         row.rut_proveedor = $('f-rut').value.trim();
         row.descripcion = $('f-desc').value.trim();
@@ -2179,7 +2192,7 @@
         <div class="item-main">
           <div class="item-title">${esc(f.proveedor)} ${f.folio ? `<span style="color:var(--muted); font-weight:500;">(Folio ${esc(f.folio)})</span>` : ''}</div>
           ${f.descripcion ? `<div class="item-sub" style="color:var(--text);">🧱 ${esc(f.descripcion)}</div>` : ''}
-          <div class="item-sub">${f.fecha} · ${esc(nombreObra(f.obra_id))} · 📍 ${esc(lugarObra(f.obra_id))} · ${f.tipo === 'afecta' ? 'Afecta' : 'Exenta'}</div>
+          <div class="item-sub">${f.fecha} · ${esc(nombreObra(f.obra_id))} · 📍 ${esc(lugarObra(f.obra_id))} · ${f.tipo === 'afecta' ? 'Afecta' : 'Exenta'}${esNC(f) ? ' · <strong style="color:#B91C1C;">Nota de crédito</strong>' : ''}</div>
         </div>
         <div class="item-right">
           <div class="item-amt">${fmtCL(f.monto_total)}</div>
@@ -2207,6 +2220,36 @@
     await loadAllData();
     return true;
   }
+  // Detalle editable (Marco 2026-12-18): quitar ítems que son de otra obra y cambiar cantidades; el neto se recalcula en proporción
+  const sumDet = (items) => items.reduce((a, it) => a + (Number(it.total) || 0), 0);
+  function renderDetalleEditable(cont, items, onChange) {
+    const draw = () => {
+      cont.classList.remove('hidden');
+      if (!items.length) { cont.innerHTML = '<label>Detalle</label><div class="item-sub">Sin ítems (se quitaron todos). Ajusta el monto a mano si hace falta.</div>'; return; }
+      cont.innerHTML = `<label>Detalle (${items.length} ítems) · 🗑️ quita lo que es de otra obra · cambia la cantidad si hace falta</label>` + items.map((it, i) => `
+        <div class="abono-row">
+          <input class="det-cant" data-i="${i}" inputmode="decimal" value="${esc(it.cantidad ?? '')}" placeholder="Cant." style="width:60px; padding:6px; margin:0;" />
+          <span style="flex:1;">${esc(it.descripcion)}</span>
+          <strong>${fmtCL(it.total)}</strong>
+          <button type="button" class="btn btn-danger btn-sm" data-del="${i}" style="padding:4px 8px;">🗑️</button>
+        </div>`).join('');
+      cont.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', () => { items.splice(Number(b.dataset.del), 1); draw(); onChange(); }));
+      cont.querySelectorAll('.det-cant').forEach(inp => inp.addEventListener('change', () => {
+        const it = items[Number(inp.dataset.i)];
+        const nueva = parseFloat(String(inp.value).replace(',', '.'));
+        if (!(nueva >= 0)) { inp.value = it.cantidad ?? ''; return; }
+        const vieja = parseFloat(String(it.cantidad ?? '').replace(',', '.'));
+        const unit = Number(it.precio_unitario) || (Number(it.total) || 0) / (vieja > 0 ? vieja : 1);
+        it.precio_unitario = unit;
+        it.total = Math.round(unit * nueva);
+        it.cantidad = nueva;
+        draw(); onChange();
+      }));
+    };
+    draw();
+  }
+  const esNC = (f) => Number(f.monto_total) < 0 || Number(f.monto_neto) < 0;
+
   function openFacturaDetalle(id) {
     const f = state.allMovs.facturas.find(x => String(x.id) === String(id));
     if (!f) return;
@@ -2217,7 +2260,7 @@
       : isPdfUrl(f.foto_url) ? `<a class="btn btn-soft" href="${f.foto_url}" target="_blank" rel="noopener">📄 Abrir PDF de la factura</a>`
       : `<img src="${f.foto_url}" class="foto-preview" style="max-height:300px; cursor:pointer;" id="det-foto" />`;
     openModal(
-      `Factura ${f.folio ? 'Folio ' + f.folio : ''}`,
+      `${esNC(f) ? 'Nota de crédito' : 'Factura'} ${f.folio ? 'Folio ' + f.folio : ''}`,
       `
         ${foto}
         <div class="det-grid">
@@ -2228,7 +2271,7 @@
           <div><span>Fecha</span>${f.fecha || '—'}</div>
           <div><span>Obra</span>${esc(obra ? obra.nombre : 'Sin obra')}</div>
           <div><span>Lugar</span>${esc(obra ? obra.localidad : '—')}</div>
-          <div><span>Tipo</span>${f.tipo === 'afecta' ? 'Afecta (con IVA)' : 'Exenta (sin IVA)'}</div>
+          <div><span>Tipo</span>${esNC(f) ? 'Nota de crédito (resta) · ' : ''}${f.tipo === 'afecta' ? 'Afecta (con IVA)' : 'Exenta (sin IVA)'}</div>
           <div><span>Neto</span>${fmtCL(f.monto_neto)}</div>
           <div><span>IVA</span>${fmtCL(f.iva)}</div>
           <div><span>Total</span><strong>${fmtCL(f.monto_total)}</strong></div>
@@ -2256,11 +2299,13 @@
         <div><label>Proveedor</label><input id="ef-prov" value="${esc(f.proveedor || '')}" /></div>
         <div><label>RUT Proveedor</label><input id="ef-rut" value="${esc(f.rut_proveedor || '')}" /></div>
         <div><label>Detalle del material</label><input id="ef-desc" maxlength="120" value="${esc(f.descripcion || '')}" /></div>
+        <div><label>Documento</label><select id="ef-doc"><option value="factura">Factura (suma)</option><option value="nc">Nota de crédito / devolución (resta)</option></select></div>
+        <div id="ef-detalle" class="hidden"></div>
         <div><label>Tipo de Factura</label><select id="ef-tipo"><option value="afecta">Factura Afecta (Recupera 19% IVA)</option><option value="exenta">Factura Exenta</option></select></div>
         <div class="grid-3">
-          <div><label>Neto ($)</label><input id="ef-neto" inputmode="numeric" value="${fmtInputCL(f.monto_neto || '')}" /></div>
+          <div><label>Neto ($)</label><input id="ef-neto" inputmode="numeric" value="${fmtInputCL(Math.abs(Number(f.monto_neto)) || '')}" /></div>
           <div><label>IVA</label><input id="ef-iva" readonly style="background:#F8FAFC;" /></div>
-          <div><label>Total ($)</label><input id="ef-total" inputmode="numeric" value="${fmtInputCL(f.monto_total || '')}" /></div>
+          <div><label>Total ($)</label><input id="ef-total" inputmode="numeric" value="${fmtInputCL(Math.abs(Number(f.monto_total)) || '')}" /></div>
         </div>
       `,
       `<button id="m-cancel" class="btn btn-soft">Cancelar</button><button id="m-save" class="btn btn-primary">Guardar cambios</button>`
@@ -2272,7 +2317,18 @@
     bindMoneyInput($('ef-neto'), desdeNeto);
     bindMoneyInput($('ef-total'), desdeTotal);
     $('ef-tipo').addEventListener('change', desdeNeto);
-    $('ef-iva').value = fmtCL(f.iva || 0);
+    $('ef-iva').value = fmtCL(Math.abs(Number(f.iva)) || 0);
+    $('ef-doc').value = esNC(f) ? 'nc' : 'factura';
+    let efDet = f.detalle;
+    if (typeof efDet === 'string') { try { efDet = JSON.parse(efDet); } catch { efDet = []; } }
+    efDet = Array.isArray(efDet) ? efDet.map(it => ({ ...it })) : [];
+    if (efDet.length) {
+      const base = { suma: sumDet(efDet), neto: parseCL($('ef-neto').value) };
+      renderDetalleEditable($('ef-detalle'), efDet, () => {
+        if (base.suma > 0 && base.neto > 0) { $('ef-neto').value = fmtInputCL(Math.round(base.neto * sumDet(efDet) / base.suma)); desdeNeto(); }
+        $('ef-desc').value = efDet.map(it => it.descripcion).filter(Boolean).join(', ').slice(0, 120);
+      });
+    }
     $('m-cancel').addEventListener('click', () => openFacturaDetalle(f.id));
     $('m-save').addEventListener('click', async () => {
       const proveedor = $('ef-prov').value.trim();
@@ -2280,9 +2336,11 @@
       const total = parseCL($('ef-total').value) || neto;
       if (!proveedor || !neto) return showToast('Ingresa proveedor y monto');
       const tipo = $('ef-tipo').value;
+      const sg = $('ef-doc').value === 'nc' ? -1 : 1;
       const datos = { fecha: $('ef-fecha').value, folio: $('ef-folio').value.trim(), proveedor,
         rut_proveedor: $('ef-rut').value.trim(), descripcion: $('ef-desc').value.trim(), tipo,
-        monto_neto: neto, iva: tipo === 'afecta' ? total - neto : 0, monto_total: tipo === 'afecta' ? total : neto };
+        monto_neto: sg * neto, iva: sg * (tipo === 'afecta' ? total - neto : 0), monto_total: sg * (tipo === 'afecta' ? total : neto) };
+      if (efDet.length || (f.detalle && f.detalle.length)) datos.detalle = efDet;
       const btn = $('m-save'); btn.disabled = true; btn.textContent = 'Guardando...';
       const { error } = await sb.from('facturas').update(datos).eq('id', f.id);
       if (error) { btn.disabled = false; btn.textContent = 'Guardar cambios'; return showToast('Error: ' + error.message); }
